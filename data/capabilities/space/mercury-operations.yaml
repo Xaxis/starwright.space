@@ -36,4 +36,4 @@ inventions: [dawnline-crawler]
 scene:
   kind: mercury
   focus: The first mines and drivers on Mercury, working the line between night and day.
-  params: { mined: 0.1, drivers: 2 }
+  params: { mined: 0.1, drivers: 2, motif: terminator }

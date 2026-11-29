@@ -127,16 +127,18 @@ export const SCENE_PARAMS = {
     /** The story's subject: a clear cone of sunlight to Earth, cones to Venus, Earth and Mars, the
      * swarm's output shared out as power, failed collectors sailed home to Mercury's forges, or
      * petals unfolding as they leave Mercury and spiral out to their places, or the closed shell at
-     * the limit, every collector glowing deep red. */
-    motif: z.enum(["cone", "cones", "dividend", "return", "petals", "limit"]).optional(),
+     * the limit, every collector glowing deep red, or the first ring growing as new collectors sail
+     * out to it from Mercury (ring). */
+    motif: z.enum(["cone", "cones", "dividend", "return", "petals", "limit", "ring"]).optional(),
   }),
   mercury: z.strictObject({
     mined: share.optional(),
     drivers: count(12).optional(),
     /** The story's subject: the crawler line at the dawn terminator, one magma lake cell close up,
-     * the drivers' freight followed out from Mercury, or mirror fields in the glare, the Sun on a
-     * level horizon beyond them. */
-    motif: z.enum(["crawlers", "lake", "freight", "glare"]).optional(),
+     * the drivers' freight followed out from Mercury, mirror fields in the glare, the Sun on a
+     * level horizon beyond them, or the first mines strung along the terminator, the camera on the
+     * line between night and day (terminator). */
+    motif: z.enum(["crawlers", "lake", "freight", "glare", "terminator"]).optional(),
   }),
   replicator: z.strictObject({
     unit: z.enum(["cube", "arm", "cell", "fab"]).optional(),

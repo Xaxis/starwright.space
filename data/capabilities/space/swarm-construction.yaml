@@ -37,4 +37,4 @@ inventions: [homing-petals]
 scene:
   kind: swarm
   focus: Mercury feeding a growing ring of collectors as they sail out to their orbits.
-  params: { built: 0.3, radiusAu: 0.6, mercury: true }
+  params: { built: 0.3, radiusAu: 0.6, mercury: true, motif: ring }

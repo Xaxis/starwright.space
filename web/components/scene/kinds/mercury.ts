@@ -13,6 +13,9 @@
  *   and metal tapped from its floor running out to the driver. `freight`: the streams fly far out, and the
  *   story ends behind them, looking out from Mercury at the swarm's band across the sky. `glare`:
  *   it opens low beside the first mirror field, looking across it into the Sun on the horizon.
+ *   `terminator`: the sites are strung along the line between night and day, just on its sunlit
+ *   side, and open one after another down it; the story opens low on the line looking along it,
+ *   day to one side and night to the other, and ends high over it as it crosses the planet.
  *
  * Units are Mercury's radius. The Sun sits at its true distance and size (it is kept inside the
  * camera's range but always looks as big as it would from Mercury: about three Suns from Earth).
@@ -68,7 +71,7 @@ const SUN_R = 285;
 const DAWN = (83 * Math.PI) / 180;
 /** The swarm's radius, 0.6 AU, in Mercury radii. */
 const SWARM_R = 36790;
-const MOTIFS = ["none", "crawlers", "lake", "freight", "glare"] as const;
+const MOTIFS = ["none", "crawlers", "lake", "freight", "glare", "terminator"] as const;
 
 const mercury: Kind = (ctx) => {
   const T = ctx.three;
@@ -80,6 +83,7 @@ const mercury: Kind = (ctx) => {
   const lake = motif === "lake";
   const freight = motif === "freight";
   const glare = motif === "glare";
+  const terminator = motif === "terminator";
   const accent = ctx.colour;
   const bag = new Bag();
 
@@ -91,8 +95,40 @@ const mercury: Kind = (ctx) => {
   const root = new T.Group();
   scene.add(root);
   const p0 = ll(T, PLACES[0]?.[0] ?? 0, PLACES[0]?.[1] ?? 0);
-  if (crawlStory) {
-    const toward = p0.clone().addScaledVector(sunDir, -p0.dot(sunDir)).normalize();
+  const toward = p0.clone().addScaledVector(sunDir, -p0.dot(sunDir)).normalize();
+  const northward = sunDir.clone().cross(toward);
+  // How many sites the story opens, and how wide each pit and its mirror field grow.
+  const nSites = Math.min(SITES, PLACES.length);
+  const want = Math.max(1, Math.round(nSites * Math.min(1, mined * 2.5)));
+  const maxR = 0.02 + 0.1 * mined;
+  // Strung along the terminator, the sites sit sunward of the crawlers' band by a mirror field's
+  // width (the mirrors need the Sun above the horizon), so the crawlers run along the fields'
+  // night edge. They open from one end of the line to the other, centred on the first site's
+  // meridian.
+  const lineFrom = DAWN - (maxR * 1.95 + 0.02);
+  const step = Math.min(0.25, 2.6 / want);
+  /** The point this far from the point under the Sun, and this far round from the first site's
+   * meridian. */
+  const lineAt = (from: number, phi: number) =>
+    sunDir
+      .clone()
+      .multiplyScalar(Math.cos(from))
+      .addScaledVector(toward, Math.sin(from) * Math.cos(phi))
+      .addScaledVector(northward, Math.sin(from) * Math.sin(phi));
+  const siteDir = terminator
+    ? PLACES.map((_, i) => lineAt(lineFrom, (i - (want - 1) / 2) * step))
+    : PLACES.map(([lon, lat]) => ll(T, lon, lat));
+  // Halfway from the sites to the terminator, where the story looks along the line.
+  const between = (lineFrom + Math.PI / 2) / 2;
+  if (terminator) {
+    // The line laid across the top of the planet, so the camera can look along it with the
+    // horizon level, and look down on it from above without its up turning over.
+    const top = lineAt(between, 0);
+    const across = northward.clone().cross(top);
+    root.quaternion
+      .setFromRotationMatrix(new T.Matrix4().makeBasis(northward, top, across))
+      .invert();
+  } else if (crawlStory) {
     const line = sunDir
       .clone()
       .multiplyScalar(Math.cos(DAWN))
@@ -121,20 +157,17 @@ const mercury: Kind = (ctx) => {
   const m = materials(ctx, bag);
   m.setHeat(0.6);
   const r = rng(97);
-  const frameAt = (lon: number, lat: number) => {
-    const n = ll(T, lon, lat);
+  const frameOf = (dir: THREE.Vector3) => {
+    const n = dir.clone();
     const e = new T.Vector3(0, 1, 0).cross(n).normalize();
     return { n, e, north: n.clone().cross(e) };
   };
 
   // --- Sites: pits, and the mirror fields that melt them ----------------------------------------
-  const nSites = Math.min(SITES, PLACES.length);
-  const siteDir = PLACES.map(([lon, lat]) => ll(T, lon, lat));
-  const maxR = 0.02 + 0.1 * mined;
   const mirrorPos: number[] = [];
   const mirrorBorn: number[] = [];
-  PLACES.forEach(([lon, lat], i) => {
-    const f = frameAt(lon, lat);
+  siteDir.forEach((dir, i) => {
+    const f = frameOf(dir);
     const n = Math.round(160 * ctx.detail) + 20;
     for (let j = 0; j < n; j++) {
       const a = r() * Math.PI * 2;
@@ -181,7 +214,7 @@ const mercury: Kind = (ctx) => {
   root.add(oxygen.points);
   // The lake's metal, denser than the melt, pools on its floor and is tapped out through it: a
   // runner of white-hot metal leaving the rim, through the mirrors, to the driver it feeds.
-  const f0 = frameAt(PLACES[0]?.[0] ?? 0, PLACES[0]?.[1] ?? 0);
+  const f0 = frameOf(s0);
   const tapTo = f0.n
     .clone()
     .addScaledVector(f0.north, maxR * 1.6 + 0.02)
@@ -305,8 +338,8 @@ const mercury: Kind = (ctx) => {
   const DRIVERS = 12;
   /** The way the working drivers' streams leave, on average. */
   const streamOut = new T.Vector3();
-  const rigs = PLACES.slice(0, DRIVERS).map(([lon, lat], i) => {
-    const f = frameAt(lon, lat);
+  const rigs = siteDir.slice(0, DRIVERS).map((site, i) => {
+    const f = frameOf(site);
     const start = f.n
       .clone()
       .addScaledVector(f.north, maxR * 1.6 + 0.02)
@@ -455,8 +488,8 @@ const mercury: Kind = (ctx) => {
       0,
       shots.length,
       { at: 0, d: crawlSize * 7, az: ca0, el: ce0, target: xyz(toWorld(lift)) },
-      { at: 0.4, d: crawlSize * 22, az: ca1, el: ce1, target: xyz(toWorld(c)) },
-      { at: 0.64, d: 0.3, az: ca2, el: ce2, target: xyz(toWorld(mid)) },
+      { at: 0.3, d: crawlSize * 22, az: ca1, el: ce1, target: xyz(toWorld(c)) },
+      { at: 0.65, d: 0.3, az: ca2, el: ce2, target: xyz(toWorld(mid)) },
       { at: 1, d: 3.4, az: ca3, el: ce3, target: [0, 0, 0] },
     );
   } else if (glare) {
@@ -489,6 +522,45 @@ const mercury: Kind = (ctx) => {
       // camera swings out over the turned planet.
       { at: 0.78, d: 3.0, az: ga2, el: ge2, target: xyz(toWorld(P0.clone().multiplyScalar(0.45))) },
       { at: 1, d: 6, az: ga3, el: ge3, target: [0, 0, 0] },
+    );
+  } else if (terminator) {
+    // Low on the line beside the first site, looking along it past the sites still to open, the
+    // day to one side and the night to the other; then up over the line as they open, keeping the
+    // first in the frame, and out to high above it, where it crosses the planet. Worked out on
+    // the planet, then turned with it.
+    const look = (v: THREE.Vector3) => azel(toWorld(v));
+    const dayAt = (n: THREE.Vector3) =>
+      sunDir.clone().addScaledVector(n, -sunDir.dot(n)).normalize();
+    const phi0 = (-(want - 1) / 2) * step;
+    const ahead = toward
+      .clone()
+      .multiplyScalar(-Math.sin(phi0))
+      .addScaledVector(northward, Math.cos(phi0));
+    const t0 = lineAt(between, phi0 + 0.08);
+    const [ta0, te0] = look(
+      ahead
+        .clone()
+        .multiplyScalar(-0.88)
+        .addScaledVector(t0, 0.42)
+        .addScaledVector(dayAt(t0), -0.08),
+    );
+    const t1 = lineAt(between, phi0 / 2);
+    const [ta1, te1] = look(
+      ahead.clone().multiplyScalar(-0.55).addScaledVector(t1, 0.75).addScaledVector(dayAt(t1), 0.2),
+    );
+    // Not straight overhead, where the camera's up is undefined: tipped toward the day, which
+    // keeps most of the disc lit.
+    const over = lineAt(between, 0);
+    const tip = (15 * Math.PI) / 180;
+    const [ta2, te2] = look(
+      over.clone().multiplyScalar(Math.cos(tip)).addScaledVector(dayAt(over), Math.sin(tip)),
+    );
+    shots.splice(
+      0,
+      shots.length,
+      { at: 0, d: 0.3, az: ta0, el: te0, target: xyz(toWorld(t0)) },
+      { at: 0.6, d: 1, az: ta1, el: te1, target: xyz(toWorld(t1.multiplyScalar(0.9))) },
+      { at: 1, d: 3.4, az: ta2, el: te2, target: [0, 0, 0] },
     );
   } else if (lake) {
     // Over the one lake through most of the story, then back to see it on the morning band.
@@ -558,7 +630,6 @@ const mercury: Kind = (ctx) => {
       // Sites open one after another along the band, each pit widening and heating as it is
       // worked, its mirrors set out round it as it opens: the count grows smoothly, so nothing
       // appears at once.
-      const want = Math.max(1, Math.round(nSites * Math.min(1, mined * 2.5)));
       const opened = want * grow(p, 1 / want);
       siteDir.forEach((d, i) => {
         const on = ramp(opened - i, 0, 1);

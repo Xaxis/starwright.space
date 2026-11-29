@@ -24,7 +24,9 @@
  *   its people. `return`: sails carrying failed collectors back from the shell to Mercury's forges.
  *   `petals`: opens at Mercury, where new collectors unfold as they leave and spiral out to their
  *   places in the shell. `limit`: as the shell closes each collector's glow deepens to red, the
- *   cooler heat of converters wringing more work from the same light.
+ *   cooler heat of converters wringing more work from the same light. `ring`: the first ring
+ *   forming, seen from just outside it with Mercury and the Sun beyond, as new collectors sail out
+ *   from Mercury, take their places and sail on round it; then up over the whole ring.
  *
  * Units are hundredths of an AU. Orbits are true to scale; the Sun is drawn three times its size,
  * the planets and collectors far larger, so they read.
@@ -69,7 +71,7 @@ const RIM = 1 / (4 * FOCAL);
 /** Half the angle of a world's easement cone as drawn. The true cone is a tiny share of the sky,
  * far too thin to see at this scale, so it is drawn wider, as the planets are drawn larger. */
 const EASEMENT = (4 * Math.PI) / 180;
-const MOTIFS = ["none", "cone", "cones", "dividend", "return", "petals", "limit"] as const;
+const MOTIFS = ["none", "cone", "cones", "dividend", "return", "petals", "limit", "ring"] as const;
 
 const SHELL_FRAG = /* glsl */ `
 ${FRAG_HEAD}
@@ -303,8 +305,10 @@ const swarm: Kind = (ctx) => {
   const built = share(ctx, "built", 0.5);
   const R = num(ctx, "radiusAu", 0.6, 0.1, 2) * AU;
   const motif = choice(ctx, "motif", MOTIFS, "none");
-  // Petals leave Mercury and returning freight lands there, so either story draws it.
-  const feed = flag(ctx, "mercury", false) || motif === "petals" || motif === "return";
+  // Petals and the ring's sails leave Mercury and returning freight lands there, so each of those
+  // stories draws it.
+  const feed =
+    flag(ctx, "mercury", false) || motif === "petals" || motif === "return" || motif === "ring";
   const leaf = choice(ctx, "collector", ["film", "leaf"], "film") === "leaf";
   const lane = R < AU * 0.95;
   const follow = lane && flag(ctx, "lane", false);
@@ -317,6 +321,7 @@ const swarm: Kind = (ctx) => {
   const returning = motif === "return";
   const petals = motif === "petals";
   const limit = motif === "limit";
+  const ring = motif === "ring";
   // The cold shell's radius follows from its temperature; one hotter than the swarm itself could
   // not sit outside it, so it is kept clear of the swarm.
   const coldK = ctx.params.coldK === undefined ? 0 : num(ctx, "coldK", 170, 120, 400);
@@ -819,8 +824,9 @@ const swarm: Kind = (ctx) => {
   );
   const forge = new T.Sprite(forgeMat);
   forge.position.copy(mercPos);
-  // Where the story opens beside Mercury, its forges' glow is kept to the planet's size.
-  forge.scale.setScalar(petals ? 1.4 : 4);
+  // Where the story opens beside Mercury or near it, its forges' glow is kept nearer the planet's
+  // size.
+  forge.scale.setScalar(petals ? 1.4 : ring ? 2 : 4);
   forge.visible = feed;
   frame.add(forge);
   const bez = new T.Vector3();
@@ -966,11 +972,18 @@ const swarm: Kind = (ctx) => {
 
   // --- Homing petals: new collectors unfolding as they leave Mercury ----------------------------
   // Each rides one of the streams out, leaving folded, opening into its hexagon as it clears the
-  // forges, and slowing into its place in the shell.
-  const PETALS = petals ? 36 : 0;
+  // forges, and slowing into its place in the shell. Following the ring, the work is under way
+  // when the story opens, some already on their way, and they keep coming to the end; they are
+  // drawn larger, so they read from across the inner system, and once in place each sails on
+  // round the ring.
+  const PETALS = petals ? 36 : ring ? 60 : 0;
+  const LEG = ring ? 0.36 : 0.42;
   const petal = Array.from({ length: PETALS }, (_, i) => ({
     f: feeds[i % feeds.length] as (typeof feeds)[number],
-    born: 0.02 + (Math.floor(i / feeds.length) / Math.ceil(PETALS / feeds.length)) * 0.55,
+    born: ring
+      ? -0.9 * LEG +
+        (Math.floor(i / feeds.length) / Math.ceil(PETALS / feeds.length)) * (1 - 0.1 * LEG)
+      : 0.02 + (Math.floor(i / feeds.length) / Math.ceil(PETALS / feeds.length)) * 0.55,
     spin: r() * Math.PI * 2,
     off: new T.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(R * 0.08),
   }));
@@ -979,10 +992,10 @@ const swarm: Kind = (ctx) => {
   // The renderer measures an instanced mesh's bounds once, where the petals start; they fly far
   // beyond it, and would all vanish together once that first spot left the frame.
   petalMesh.frustumCulled = false;
-  petalMesh.visible = petals;
+  petalMesh.visible = petals || ring;
   bag.add({ dispose: () => petalMesh.dispose() });
   frame.add(petalMesh);
-  const PETAL = 0.3;
+  const PETAL = ring ? 1 : 0.3;
   const pp = new T.Vector3();
   const pq = new T.Quaternion();
   const ps = new T.Vector3();
@@ -990,10 +1003,15 @@ const swarm: Kind = (ctx) => {
   const placePetals = (p: number, time: number) => {
     for (let i = 0; i < PETALS; i++) {
       const e = petal[i] as (typeof petal)[number];
-      const go = ramp(p, e.born, e.born + 0.42);
+      const go = ramp(p, e.born, e.born + LEG);
       // From just clear of the planet's surface.
       const s = 0.02 + 0.98 * go;
       along(e.f, s, pp).addScaledVector(e.off, s);
+      // On round the ring with the swarm, gathering pace from a standstill.
+      if (ring) {
+        const since = Math.max(0, p - e.born - LEG);
+        pp.applyAxisAngle(yAxis, since * ramp(since, 0, 0.15));
+      }
       const open = ramp(s, 0.025, 0.1);
       const g = ramp(p, e.born - 0.04, e.born) * PETAL;
       pq.setFromUnitVectors(yAxis, ps.copy(pp).negate().normalize());
@@ -1044,6 +1062,23 @@ const swarm: Kind = (ctx) => {
     el0 = Math.asin(off.y);
     start = [c.x, c.y, c.z];
     d0 = 3.2;
+  } else if (ring) {
+    // Just outside the ring where the first streams reach it, a little above, looking back in at
+    // Mercury and the Sun beyond, so the sails come out toward the camera and settle round it.
+    const m = mercPos.clone().normalize();
+    const t = yAxis.clone().cross(m);
+    const land = feeds[0]?.to.clone().lerp(feeds[1]?.to ?? origin, 0.5) ?? origin;
+    const c = mercPos.clone().lerp(land, 0.6);
+    const off = m
+      .clone()
+      .multiplyScalar(0.85)
+      .addScaledVector(t, 0.6)
+      .addScaledVector(yAxis, 0.25)
+      .normalize();
+    az0 = Math.atan2(off.z, off.x);
+    el0 = Math.asin(off.y);
+    start = [c.x, c.y, c.z];
+    d0 = 30;
   } else {
     // Behind the first film, a little to one side: it stands against the Sun, its back glowing
     // with the heat it sheds, and the Sun stays in the frame as the camera pulls back past its
@@ -1075,6 +1110,24 @@ const swarm: Kind = (ctx) => {
   } else if (ordered) {
     const over: [number, number, number] = [heroPos.x * 0.8, 0, heroPos.z * 0.8];
     design.push({ at: 0.3, d: R * 0.55, az: outAz - 0.3, el: 0.45, target: over });
+  } else if (ring) {
+    // Up and back over Mercury's side of the ring, the landing places kept in the frame.
+    const m = mercPos.clone().normalize();
+    const t = yAxis.clone().cross(m);
+    const off = m
+      .clone()
+      .multiplyScalar(0.55)
+      .addScaledVector(t, 0.6)
+      .addScaledVector(yAxis, 0.7)
+      .normalize();
+    const c = mercPos.clone().multiplyScalar(1.2);
+    design.push({
+      at: 0.5,
+      d: R,
+      az: Math.atan2(off.z, off.x),
+      el: Math.asin(off.y),
+      target: [c.x, c.y, c.z],
+    });
   } else if (petals) {
     // Out along the first stream with its petals, then back over the streams to the shell.
     const f = feeds[0] as (typeof feeds)[number];
@@ -1082,7 +1135,7 @@ const swarm: Kind = (ctx) => {
     const span = mercPos.clone().add(heroPos).multiplyScalar(0.5);
     design.push(
       { at: 0.28, d: 18, az: az0 + 0.25, el: Math.min(1.2, el0 + 0.45), target: [c.x, c.y, c.z] },
-      { at: 0.58, d: R * 1.1, az: outAz - 0.3, el: 0.55, target: [span.x, span.y, span.z] },
+      { at: 0.5, d: R * 1.1, az: outAz - 0.3, el: 0.55, target: [span.x, span.y, span.z] },
     );
   } else {
     design.push({ at: 0.3, d: R * 0.35, az: outAz - 0.5, el: 0.3, target: mid });
@@ -1135,6 +1188,24 @@ const swarm: Kind = (ctx) => {
     );
   } else if (petals) {
     design.push({ at: 1, d: R * 2.8, az: outAz + 0.08, el: 0.4, target: [0, 0, 0] });
+  } else if (ring) {
+    // High over the whole ring, Mercury's side of it nearest.
+    const m = mercPos.clone().normalize();
+    const t = yAxis.clone().cross(m);
+    const off = m
+      .clone()
+      .multiplyScalar(0.7)
+      .addScaledVector(t, 0.3)
+      .addScaledVector(yAxis, 0.7)
+      .normalize();
+    const c = mercPos.clone().multiplyScalar(0.5);
+    design.push({
+      at: 1,
+      d: R * 2.4,
+      az: Math.atan2(off.z, off.x),
+      el: Math.asin(off.y),
+      target: [c.x, c.y, c.z],
+    });
   } else {
     design.push(
       { at: 0.65, d: R * 1.7, az: outAz - 0.12, el: 0.46, target: [0, 0, 0] },
@@ -1243,15 +1314,16 @@ const swarm: Kind = (ctx) => {
         ring.opacity.value = 0.18 * (i < 4 ? ramp(p, 0.15, 0.5) : ramp(p, 0.6, 0.9));
       }
       // Mercury's streams reach out to the shell as the mining starts, and ease off as it closes.
+      // Following the ring, they are running when the story opens.
       mercury.update(camera);
-      const mining = ramp(p, 0.05, 0.3) * (1 - 0.6 * ramp(share, 0.9, 1));
-      forgeMat.opacity = ramp(p, 0, 0.2);
+      const mining = (ring ? 1 : ramp(p, 0.05, 0.3)) * (1 - 0.6 * ramp(share, 0.9, 1));
+      forgeMat.opacity = ring ? 1 : ramp(p, 0, 0.2);
       for (const f of feeds) {
         f.on.value = mining;
-        f.len.value = 1.05 * ramp(p, 0.05, 0.32);
+        f.len.value = 1.05 * (ring ? 1 : ramp(p, 0.05, 0.32));
         f.update(time, px);
       }
-      if (petals) placePetals(p, time);
+      if (petals || ring) placePetals(p, time);
       // The clear cones: the Lane's shaft as the swarm closes round it; the easement's to Earth and
       // the Moon first, then to Venus and Mars, their caps opening as the law reaches them.
       if (easement) {
