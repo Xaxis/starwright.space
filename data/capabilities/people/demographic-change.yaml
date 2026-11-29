@@ -16,6 +16,9 @@ target: >-
   Europe's 2018 density of about 3,400 researchers per million people, which for 10 billion people
   is about 34 million researchers, nearly four times the world's 2018 total.
 exists:
+  - text: The UN's World Population Prospects 2022 put the share of the world's people aged 65 and over at 10 percent in 2022, rising to 16 percent by 2050.
+    url: https://www.un.org/development/desa/pd/sites/www.un.org.development.desa.pd/files/wpp2022_summary_of_results.pdf
+    year: 2022
   - text: The UN's World Population Prospects 2024 expects the world's population to peak at around 10.3 billion in the mid-2080s, up from 8.2 billion in 2024, with people aged 65 and over reaching 2.2 billion by the late 2070s.
     url: https://desapublications.un.org/file/20622/download
     year: 2024

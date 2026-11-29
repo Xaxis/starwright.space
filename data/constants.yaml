@@ -241,11 +241,12 @@ geothermal-flow:
   quote: "Our estimate is 47 ± 2 TW"
 photosynthesis-power:
   label: Power captured by all of Earth's photosynthesis
-  value: 1.3e14
+  value: 1.0e14
   unit: W
-  year: 2005
-  source: https://en.wikipedia.org/wiki/Photosynthesis
-  quote: "The average rate of energy captured by global photosynthesis is approximately 130 terawatts"
+  year: 1999
+  source: https://doi.org/10.1098/rstb.1999.0532
+  quote: "energy used for photosynthesis 100"
+  note: Nealson and Conrad 1999, Philosophical Transactions B 354, Table 1, Earth's yearly energy budget in TW. The publisher refuses automated reading; quoted from an archived copy of the PubMed Central PDF.
 
 # --- The Sun and the inner solar system -----------------------------------------------------------
 solar-luminosity:
@@ -354,14 +355,22 @@ armstrong-sandberg-years:
   year: 2013
   source: https://doi.org/10.1016/j.actaastro.2013.04.002
   quote: "31 years and 85 days"
-ikaros-density:
-  label: Mass per square metre of IKAROS's solar sail film
-  value: 0.010
-  unit: kg/m2
+ikaros-film-mass:
+  label: Mass of IKAROS's main sail film
+  value: 1.643
+  unit: kg
   year: 2010
-  source: https://en.wikipedia.org/wiki/IKAROS
-  quote: "The polyimide sheet had a mass of about 10 grams per square metre"
-  note: JAXA's 2010 sail, 7.5 µm polyimide with thin-film solar cells, the first to fly between planets. The mission's own paper (Mori and others 2010, doi:10.2322/tastj.8.to_4_25, figure 12) puts the membrane at 1.643 kg over 154.28 m2, about 10.6 grams per square metre.
+  source: https://doi.org/10.2322/tastj.8.To_4_25
+  quote: "Weight 1.643 kg"
+  note: Mori and others 2010, figure 12, Polyimide1, the 7.5 µm film that makes up 88.9 percent of JAXA's 2010 sail, the first to fly between planets.
+ikaros-film-area:
+  label: Area of IKAROS's main sail film
+  value: 154.28
+  unit: m2
+  year: 2010
+  source: https://doi.org/10.2322/tastj.8.To_4_25
+  quote: "154.28 m2 (88.9% of the membrane)"
+  note: Mori and others 2010, figure 12, Polyimide1.
 
 # --- Physics --------------------------------------------------------------------------------------
 stefan-boltzmann:

@@ -15,8 +15,8 @@ target: >-
   water and at least half of their food, stable for years without resupply, and able to grow with the
   settlement it supports.
 exists:
-  - text: BIOS-3 in Krasnoyarsk ran a three-person crew in near-complete air and water closure for 180 days in 1972 to 1973, growing about half the crew's food with algae and higher plants.
-    url: https://en.wikipedia.org/wiki/BIOS-3
+  - text: BIOS-3 in Krasnoyarsk sealed a crew of three in for six months over the winter of 1972 to 1973. For the first two months its two plant rooms made the crew's oxygen and about a fifth of their calories; for the last four an algal room supplied the oxygen.
+    url: https://doi.org/10.2307/1313164
     year: 1973
   - text: Beihang University's Lunar Palace 1 ran a crewed closure for 370 days at 98.2 percent material closure, with total recycling of oxygen and water.
     url: https://doi.org/10.1101/2021.01.12.426282

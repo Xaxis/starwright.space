@@ -238,6 +238,14 @@ export function run(
     (l, e) => l * e,
   );
   d(
+    "ikaros-density",
+    "Mass per square metre of IKAROS's sail film",
+    "kg/m2",
+    "film mass / film area",
+    ["ikaros-film-mass", "ikaros-film-area"],
+    (m, a) => m / a,
+  );
+  d(
     "swarm-flux",
     "Sunlight on each square metre of the swarm",
     "W/m2",
