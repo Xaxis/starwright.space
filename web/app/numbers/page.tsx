@@ -1,6 +1,7 @@
 import { format } from "@starwright/core";
 import { Footer } from "../../components/Footer";
 import { Header } from "../../components/Header";
+import { Prose } from "../../components/Prose";
 import { site } from "../../lib/data";
 import { pageMeta } from "../../lib/meta";
 import { repoUrl } from "../../lib/site";
@@ -62,7 +63,12 @@ export default function Numbers() {
                 <a href={c.source} rel="noopener">
                   {new URL(c.source).hostname.replace(/^www\./, "")}, {c.year}
                 </a>
-                {c.note ? <span className="ledger-note"> {c.note}</span> : null}
+                {c.note ? (
+                  <span className="ledger-note">
+                    {" "}
+                    <Prose text={c.note} model={model} />
+                  </span>
+                ) : null}
               </dd>
             </div>
           ))}
@@ -80,7 +86,7 @@ export default function Numbers() {
                 <span className={`basis basis-${a.basis}`}>{BASIS[a.basis]}</span>
               </dd>
               <dd>
-                {a.why}{" "}
+                <Prose text={a.why} model={model} />{" "}
                 <span className="ledger-note">
                   Range in the Builder: {format(a.min, a.unit)} to {format(a.max, a.unit)}.
                 </span>

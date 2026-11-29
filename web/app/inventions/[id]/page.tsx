@@ -80,7 +80,7 @@ export default async function InventionPage({ params }: { params: Promise<{ id: 
               data={{ beats: inventionBeats(i) }}
               colour={d.colour}
               title={i.title}
-              alt={i.scene.focus}
+              alt={fillText(i.scene.focus)}
             />
           </div>
           <div className="facts">

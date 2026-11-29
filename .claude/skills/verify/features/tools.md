@@ -39,6 +39,7 @@ Proves it when: style prints `style ok (N files)`; shot prints a JSON line with 
 ## Gotchas
 
 - The scene lab (`/lab/[kind]`) is the only page rendered on request, so it is the only one that reads `data/` inside a Vercel function. `core/src/load.ts` finds the workspace root by walking up to `pnpm-workspace.yaml`, so `web/next.config.ts` traces that file with `data/` and `core/src/`; without it every lab URL answered 500 in production while every sitemap page passed. `tools/deploy.sh` now fetches `/lab/machine` and fails on anything but 200.
+- The deploy also fails if a sitemap page shows an unfilled `{id}` outside scripts and styles. Proven against bd098a1's pages, where it lists the 11 that leaked (solar-scale-compute's caption, ten ledger notes).
 
 - `tools/deploy.sh` without `--check` ships to production: run it only to deploy. It deploys HEAD, not the working tree.
 - `VERCEL_TOKEN` comes from `.env` (git-ignored); never put it on a command line.

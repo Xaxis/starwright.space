@@ -17,7 +17,7 @@
 # A deploy counts only when a production domain proves it:
 #   - / answers 200 with the security headers and this commit's build marker;
 #   - its share card, icons, stylesheet, manifest, robots and sitemap answer with their types;
-#   - every page in the sitemap answers 200, the scene lab (rendered on request, so it reads data/
+#   - every page in the sitemap answers 200 and shows no unfilled {id}, the scene lab (rendered on request, so it reads data/
 #     at run time) answers 200, and a missing page is a 404.
 # A custom domain whose DNS does not point at Vercel yet is skipped with the records it needs; the
 # project's vercel.app domain is always checked.
@@ -197,13 +197,18 @@ for domain in "${live[@]}"; do
   # Every page the sitemap lists answers 200 on this domain.
   curl -sS --max-time 20 "$url/sitemap.xml" | grep -oE "<loc>[^<]+</loc>" | sed -E "s#<loc>$site([^<]*)</loc>#\1#" >"$work/paths"
   grep -q '^/' "$work/paths" || fail "the sitemap does not list pages on $site"
+  # Every page the sitemap lists answers 200, and shows no {id} the model should have filled:
+  # data prose names numbers as {id}, and a page that renders it raw shows the reader the braces.
   pages=0
+  : >"$work/raw"
   while read -r path; do
-    code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$url${path:-/}")"
+    code="$(curl -sS --max-time 20 -o "$work/page" -w '%{http_code}' "$url${path:-/}")"
     [[ "$code" == 200 ]] || fail "$url${path:-/} returned $code"
+    P="${path:-/}" perl -0777 -ne 's/<(script|style)\b.*?<\/\1>//gs; s/<[^>]*>/ /g; print "$ENV{P} $1\n" while /(\{[a-z][a-z0-9-]*\})/g' "$work/page" >>"$work/raw"
     pages=$((pages + 1))
   done <"$work/paths"
-  echo "  ok  all $pages pages in the sitemap answer 200"
+  [[ -s "$work/raw" ]] && fail "pages show unfilled {id} templates: $(head -n 5 "$work/raw" | tr '\n' ';')"
+  echo "  ok  all $pages pages in the sitemap answer 200, with no unfilled {id}"
   checks=$((checks + 1))
 
   # The lab is the one page rendered on request: it proves the server function can read data/.

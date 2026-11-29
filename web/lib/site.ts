@@ -6,7 +6,7 @@ export const REPO = "https://github.com/Xaxis/starwright.space";
 export const NAME = "Starwright";
 export const TAGLINE = "every technology and plan for the climb to Type I and Type II";
 export const DESCRIPTION =
-  "An open builder of every technology and plan humanity needs to climb the Kardashev scale: what exists to build on, what is missing, an invention for every gap with the experiment that would prove it, and a model that dates each rung. Every stage explorable in 3D.";
+  "Every technology humanity needs to climb the Kardashev scale: what exists, what is missing, an invention for each gap, and a model that dates each rung.";
 
 export const NAV: { href: string; label: string }[] = [
   { href: "/ladder", label: "The Ladder" },

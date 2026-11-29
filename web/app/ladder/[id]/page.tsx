@@ -9,7 +9,6 @@ import {
   capability,
   domainOf,
   fillText,
-  firstSentence,
   invention,
   show,
   site,
@@ -34,7 +33,7 @@ export async function generateMetadata({
   return pageMeta({
     href: `/ladder/${id}`,
     title: s.title,
-    description: firstSentence(fillText(s.picture)),
+    description: fillText(s.picture),
   });
 }
 
@@ -70,7 +69,7 @@ export default async function StagePage({ params }: { params: Promise<{ id: stri
               start={scene.start}
               colour="#f3c463"
               title={s.title}
-              alt={s.scene.focus}
+              alt={fillText(s.scene.focus)}
             />
           </div>
           <div className="facts">

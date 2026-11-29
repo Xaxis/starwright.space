@@ -9,7 +9,6 @@ import {
   capability,
   domainOf,
   fillText,
-  firstSentence,
   invention,
   site,
   stageOf,
@@ -33,7 +32,7 @@ export async function generateMetadata({
   return pageMeta({
     href: `/capabilities/${id}`,
     title: c.title,
-    description: firstSentence(fillText(c.summary)),
+    description: fillText(c.summary),
   });
 }
 
@@ -70,7 +69,7 @@ export default async function CapabilityPage({ params }: { params: Promise<{ id:
               data={{ beats: capabilityBeats(c) }}
               colour={d.colour}
               title={c.title}
-              alt={c.scene.focus}
+              alt={fillText(c.scene.focus)}
             />
           </div>
           <div className="facts">

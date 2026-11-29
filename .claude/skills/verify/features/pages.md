@@ -42,6 +42,8 @@ Proves it when: every path prints 200; the sitemap count equals 1 + 1 + rungs + 
 
 ## Gotchas
 
+- Data prose names numbers as `{id}`. Render it with `<Prose>` (links each number to its ledger row) or `fillText`; anything rendered raw shows the reader the braces, as the scene caption and the ledger's notes did until 2026-11-29. `tools/deploy.sh` fails if any sitemap page shows one.
+- Page descriptions go through `clip` in `web/lib/meta.ts`: whole sentences up to 160 characters, running on to a clause break with an ellipsis when they would fill less than half. Pass the whole text, not its first sentence.
 - Dev loads data leniently (anything that parses); the production build insists on every reference. Run `pnpm check:data` to see what the build would reject.
 - The Builder reads `?set=` once on load, then writes the link as choices change.
 - A page's scene only renders while it is the one in view: one canvas is shared and moves between scenes.
