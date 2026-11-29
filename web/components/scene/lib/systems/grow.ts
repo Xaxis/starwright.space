@@ -200,6 +200,11 @@ totalEmissiveRadiance *= gBelow * 0.7 + gTop * 1.3;
 #endif
 #ifdef GROW_PRINT
 float gLayer = 1.0 - smoothstep(0.0, GROW_PRINT * 0.05 + 0.04, vCut - vLocalY);
+// The fresh layer glows where the cut crosses an upright face: a line round the walls. A flat face
+// lying inside the layer would light over its whole area at once (a hall's floor slab, for the
+// first metre of every print), and bloom spreads that into a flash across the frame.
+vec3 gUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+gLayer *= 1.0 - smoothstep(0.5, 0.9, abs(dot(normal, gUp)));
 totalEmissiveRadiance += cBuild * GROW_GLOW * (gLayer * 1.7 * step(vCut, 1e5) + vBuilding * 0.08);
 #else
 totalEmissiveRadiance += cBuild * vBuilding * GROW_GLOW;

@@ -233,9 +233,15 @@ float street(vec2 p, float period, float w, float foot) {
 }
 vec3 albedo(vec2 p, float h, float foot) {
   float block = mix(0.5, hash13(vec3(floor(p / 40.0), 1.0)), keep(40.0, foot));
-  vec3 a = vec3(0.05, 0.05, 0.06) * (0.7 + 0.6 * block);
   float s = max(street(p, 160.0, 14.0, foot), street(p, 40.0, 6.0, foot) * 0.8);
+#if defined(T_DAY)
+  // By day the roofs show their concrete and gravel greys, and the streets their asphalt.
+  vec3 a = vec3(0.17, 0.17, 0.18) * (0.7 + 0.6 * block);
+  a = mix(a, vec3(0.07, 0.07, 0.075), s);
+#else
+  vec3 a = vec3(0.05, 0.05, 0.06) * (0.7 + 0.6 * block);
   a = mix(a, vec3(0.025, 0.025, 0.03), s);
+#endif
   return a;
 }
 vec3 cityGlow(vec2 p, float foot) {
@@ -313,7 +319,7 @@ void main() {
 #if defined(T_REGOLITH)
   c = a * (cLight * max(mu, 0.0) * 1.1 + cFill);
 #endif
-#if defined(T_CITY)
+#if defined(T_CITY) && !defined(T_DAY)
   c += cityGlow(p, foot);
 #endif
 #if defined(T_FLOOR)
@@ -343,6 +349,8 @@ export interface TerrainOptions {
   wither?: number;
   /** Plain only: crushed rock spread on the fields inside the site's front. */
   rock?: boolean;
+  /** City only: the city by day, its roofs in daylight greys and its windows and lamps unlit. */
+  day?: boolean;
 }
 
 /**
@@ -411,6 +419,7 @@ export function makeTerrain(
       [`T_${name.toUpperCase()}`]: "",
       ...(opts.pasture && name === "plain" ? { T_PASTURE: "" } : {}),
       ...(opts.rock && name === "plain" ? { T_ROCK: "" } : {}),
+      ...(opts.day && name === "city" ? { T_DAY: "" } : {}),
     },
   });
   const mesh = new T.Mesh(geo, mat);

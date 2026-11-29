@@ -47,6 +47,7 @@ Pictures: each printed line has `"kind":"<kind>"`, `"idle":"1"`, the requested `
 
 ## Gotchas
 
+- A glow that lights a whole flat face at once flashes the frame: bloom spreads it. The print layer in `lib/systems/grow.ts` lights only upright faces for that reason; a 64 by 36 m slab inside the 1.1 m layer lit whole and made the fab fields flash at p 0.15.
 - Screenshots run on SwiftShader with reduced motion: one settled frame per change, at detail 0.3 and a capped pixel ratio. Real GPUs draw about three times the points; judge composition, not density.
 - `--motion` keeps rendering; under heavy load the screenshot itself can time out.
 - Points smaller than a pixel fade with their size (`lib/particles.ts`); a scene that looks empty from far away may need its camera closer, not brighter points.

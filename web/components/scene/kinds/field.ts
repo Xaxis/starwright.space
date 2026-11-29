@@ -21,7 +21,8 @@
  *   crews: true          a crew at each copy going up, a worker in high-visibility orange with
  *                        two apprentices in the record's colour
  *   replaces: "furnace"  blast furnaces and their smoke stand where the field will go, going cold
- *                        and coming down ahead of it
+ *                        and coming down ahead of it; a fab is an electric smelter with a hydrogen
+ *                        reduction tower at its end
  *   retrofit: true       every copy stands from the start, venting; the story fits each with
  *                        capture, its lights coming on and its plume clearing
  *   beside: "pans"       a desalination plant and a chain of evaporation pans behind the field,
@@ -29,7 +30,7 @@
  *   lights: "batch"      each copy lit only while it runs a batch
  *   lights: "trays"      towers' grow lights come on tray by tray as each tray goes in
  *   lights: "piped"      sunlight piped down glowing light guides from a roof collector into
- *                        every tray of a tower
+ *                        every tray of a tower; a city is shown by day, since it runs on the Sun
  *   pace: "doublings"    the field grows in doublings, each a quick burst and then a pause
  * Units are metres; the field sits on y = 0, panels facing +z, toward the low Sun.
  */
@@ -272,6 +273,24 @@ const field: Kind = (ctx) => {
   const piped = ctx.params.lights === "piped" && unitName === "tower";
   const doublings = ctx.params.pace === "doublings";
   const s = shapes(T);
+  if (furnace && unitName === "fab") {
+    // Hydrogen in place of coke: at the end of each smelter hall, a shaft tower in its steel frame,
+    // where hydrogen strips the oxygen from iron ore pellets, and a conveyor carrying the iron into
+    // the hall to be melted. The print rises through the hall first and then up the tower.
+    const TX = 36;
+    const legs = [-4.5, 4.5].flatMap((dx) =>
+      [-4.5, 4.5].map((dz) => s.box(0.5, 48, 0.5, TX + dx, 24, dz)),
+    );
+    const decks = [12, 24, 36].map((y) => s.box(10, 0.3, 10, TX, y, 0));
+    unit.parts.push(
+      {
+        geo: s.merge([s.cyl(3, 3.4, 40, TX, 20, 0, 16), s.cyl(1, 3, 5, TX, 42.5, 0, 16)]),
+        look: "white",
+      },
+      { geo: s.merge([...legs, ...decks, s.box(6, 0.8, 0.8, 30.5, 8, 0)]), look: "frame" },
+    );
+    unit.size[2] = 48;
+  }
   const azStart = Math.PI / 2 - 0.55;
   const azEnd = Math.PI / 2 + 0.35;
 
@@ -523,9 +542,13 @@ const field: Kind = (ctx) => {
   }
 
   // --- Sky, light, ground ------------------------------------------------------------------------
+  // Piped daylight needs the Sun: a city whose farms run on it is shown by day, under the
+  // temperate sky, not the city's night.
+  const cityDay = piped && terrainName === "city";
   const preset = grey
     ? GREY_SKY
-    : ((night ? SKIES.night : SKIES[terrainName]) ?? (SKIES.desert as typeof GREY_SKY));
+    : ((night ? SKIES.night : cityDay ? SKIES.plain : SKIES[terrainName]) ??
+      (SKIES.desert as typeof GREY_SKY));
   const sky = makeGroundSky(ctx, preset);
   scene.add(sky.mesh);
   const light = lightFromSky(ctx, sky);
@@ -542,6 +565,7 @@ const field: Kind = (ctx) => {
     pasture,
     rock: rockFields,
     wither: grey ? 1 : 0,
+    day: cityDay,
   });
   scene.add(ground.mesh);
   const skyEarth =
