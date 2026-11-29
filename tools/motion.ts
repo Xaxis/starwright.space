@@ -9,6 +9,10 @@
  *
  * Each URL prints one JSON line:
  *   lit       the share of sampled pixels that are not black: min (and where), and mean
+ *   bright    the brightest frame's mean brightness (0 to 1) and where, and the largest share of
+ *             the frame that is near white: a frame washed out by glare or bloom
+ *   flashes   brightness spikes or dips that last three steps or fewer: the frame's mean moves by
+ *             more than 0.08 against both frames around it, then comes back
  *   step      how much of the frame changes from one step to the next (share of pixels whose
  *             brightness moves by more than 24 of 255): median and max, and where the max is
  *   pops      steps that change far more than the story's usual step (over 4 times the median
@@ -21,6 +25,7 @@
  */
 import { chromium } from "playwright-core";
 import { CHROMIUM_ARGS } from "./lib/chromium.ts";
+import { flashesIn } from "./lib/flashes.ts";
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -63,6 +68,8 @@ const changed = (a: number[], b: number[]) => {
   return n / a.length;
 };
 const litShare = (a: number[]) => a.filter((v) => v > 20).length / a.length;
+const whiteShare = (a: number[]) => a.filter((v) => v > 235).length / a.length;
+const meanOf = (a: number[]) => a.reduce((s, v) => s + v, 0) / Math.max(1, a.length);
 const median = (xs: number[]) => {
   const s = [...xs].sort((p, q) => p - q);
   return s.length ? (s[Math.floor(s.length / 2)] ?? 0) : 0;
@@ -116,6 +123,9 @@ for (const url of urls) {
       frames.push(f);
     }
     const lits = frames.map(litShare);
+    const means = frames.map((f) => meanOf(f) / 255);
+    const whites = frames.map(whiteShare);
+    const brightAt = means.indexOf(Math.max(...means));
     const diffs = frames.slice(1).map((f, i) => changed(frames[i] as number[], f));
     const med = median(diffs);
     const maxAt = diffs.indexOf(Math.max(...diffs));
@@ -137,6 +147,12 @@ for (const url of urls) {
           minAt: r3(lits.indexOf(Math.min(...lits)) / steps),
           mean: r3(lits.reduce((a, b) => a + b, 0) / lits.length),
         },
+        bright: {
+          max: r3(means[brightAt] ?? 0),
+          maxAt: r3(brightAt / steps),
+          white: r3(Math.max(...whites)),
+        },
+        flashes: flashesIn(means, steps),
         step: { median: r3(med), max: r3(diffs[maxAt] ?? 0), maxAt: r3((maxAt + 1) / steps) },
         pops,
         still: r3(longest / steps),

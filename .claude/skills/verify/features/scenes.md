@@ -41,12 +41,14 @@ Motion, without pictures: `tools/motion.ts` steps a page's story 0 to 1 under re
 heavy node tools/motion.ts http://localhost:4527/ http://localhost:4527/capabilities/clean-orbits http://localhost:4527/inventions/noon-beam-launcher --steps 40
 ```
 
-Proves it when: every line has `"pops":[]`, `still` under about 0.15, `lit.min` above 0 (the hero's darkest frames are a small Earth in black space at true scale, near 0.02), `change` above 0.05 and `"errors":[]` (console errors included, so a shader that fails to compile shows). Playing (`.story-play`) never moves progress backward and rests on each beat; under a loaded SwiftShader frames can take seconds, and each frame advances at most 0.1 s of story.
+Proves it when: every line has `"pops":[]`, `"flashes":[]`, `still` under about 0.15, `lit.min` of 0.08 or more (below it the frame reads as black; the hero's true-scale stretches were near 0.02 until round 5), `change` above 0.05 and `"errors":[]` (console errors included, so a shader that fails to compile shows). Playing (`.story-play`) never moves progress backward and rests on each beat; under a loaded SwiftShader frames can take seconds, and each frame advances at most 0.1 s of story.
 
 Pictures: each printed line has `"kind":"<kind>"`, `"idle":"1"`, the requested `progress` and `"errors":[]`, and each PNG shows the scene's subject at that point of the story: today's Earth at night, then the Earth and Moon, then the swarm, then the closed swarm around the Sun for the hero; a lit tower with labelled floors and coloured spokes.
 
 ## Gotchas
 
+- `lit` flags only dark frames. A frame washed out by glare shows as a high `bright.max` with a large `bright.white` (the share near white), and a glint that floods the frame for a step or two shows in `flashes` even when no step crosses the pop line: a sail mirroring the Sun into the camera sat white for a quarter of a story with no pop at all.
+- The motion probe's `lit` is the share of pixels brighter than 20/255. In a space far view the only large bright thing is the day-lit Earth: about 1.3% of the frame at 14 Earth radii, 4% at 10, 13% at 5, so an ending reaches lit 0.1 only within about 5 to 6 radii; ring points and thin lines hardly count. Estimate a framing with a ray-cast stand-in in Node (Earth's day side plus large discs, within about 0.02 of the probe) before queueing a browser probe.
 - A glow that lights a whole flat face at once flashes the frame: bloom spreads it. The print layer in `lib/systems/grow.ts` lights only upright faces for that reason; a 64 by 36 m slab inside the 1.1 m layer lit whole and made the fab fields flash at p 0.15.
 - Screenshots run on SwiftShader with reduced motion: one settled frame per change, at detail 0.3 and a capped pixel ratio. Real GPUs draw about three times the points; judge composition, not density.
 - `--motion` keeps rendering; under heavy load the screenshot itself can time out.
