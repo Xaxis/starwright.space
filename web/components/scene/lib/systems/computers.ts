@@ -32,9 +32,11 @@ export interface ComputeOptions {
   /**
    * What the scene acts out beyond its kind: laser fans crossing on a detector array (optical),
    * glass fibres in place of coax (quantum), one wafer carried through a chain of chambers or
-   * transistors drawn on a square sheet of glass (wafer line).
+   * transistors drawn on a square sheet of glass (wafer line), a hot compute wafer on a small
+   * radiator beside a cool one on a large radiator (wafer in orbit), or compute satellites with
+   * solar wings in place of leaves (swarm).
    */
-  act?: "fans" | "fibre" | "chain" | "glass";
+  act?: "fans" | "fibre" | "chain" | "glass" | "hot" | "satellites";
 }
 
 export interface ComputeWorld {
@@ -1136,30 +1138,76 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     lights: true,
     flicker: 0.04,
   });
+  // Hot logic: in place of a wafer being written, a finished compute wafer of silicon carbide
+  // running hot, bonded to its own radiator, beside a cool silicon module for comparison. A plate
+  // radiates as the fourth power of its temperature, so for the same power at the record's design
+  // point of 600 K against 330 K the cool radiator needs (600 / 330)^4, about eleven times, the
+  // area. 600 K glows only in the infrared; its dull red is the site's way of drawing that, so it
+  // is kept dim.
+  const hotAct = o.act === "hot";
+  const HOT = 0.5;
+  const COOL = HOT * (600 / 330) ** 2;
+  const dies = hotAct
+    ? canvasTexture(ctx, 128, 128, (g) => {
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, 128, 128);
+        g.fillStyle = "#fff";
+        for (let y = 6; y < 128; y += 12)
+          for (let x = 6; x < 128; x += 12) g.fillRect(x - 4, y - 4, 9, 9);
+      })
+    : undefined;
+  const hotWafer = hotAct
+    ? growMaterial(ctx, clock, {
+        grow: "pop",
+        colour: "#2a1410",
+        roughness: 0.5,
+        metalness: 0.3,
+        emissive: "#b0300e",
+        emissiveMap: dies,
+        emissiveIntensity: 0.8,
+        lights: true,
+        flicker: 0.04,
+      })
+    : undefined;
   // The shield faces the Sun (-x side); the wafer sits in its shadow on a turntable.
   const shield = new T.CylinderGeometry(1.7, 1.7, 0.05, 48);
   shield.rotateZ(Math.PI / 2);
   shield.translate(-1.5, 0, 0);
-  const parts: Part[] = [
-    { geo: shield, look: "mirror" },
-    {
-      geo: s.merge([
-        s.box(1.7, 0.12, 0.12, -0.65, -0.3, 0),
-        s.box(0.12, 0.12, 2.2, 0, -0.4, 0.4),
-        s.cyl(0.22, 0.25, 0.2, 0, -0.12, 0, 20),
-      ]),
-      look: "frame",
-    },
-    {
-      geo: s.merge([
-        s.cyl(0.07, 0.1, 0.45, -0.35, 0.65, 0, 10, false, 0, 0.5),
-        s.cyl(0.07, 0.1, 0.45, 0.35, 0.65, 0, 10, false, 0, -0.5),
-      ]),
-      look: "dark",
-    },
-    { geo: s.box(0.9, 0.04, 0.6, 0.2, -0.4, 1.4), look: "heat" },
-    { geo: s.box(2.6, 0.04, 1.6, 0.6, -0.4, -1.6), look: "dark" },
-  ];
+  const parts: Part[] = hotAct
+    ? [
+        { geo: shield, look: "mirror" },
+        {
+          geo: s.merge([
+            s.box(1.7, 0.12, 0.12, -0.65, -0.3, 0),
+            s.box(0.12, 0.12, 3.7, 0.4, -0.48, -0.35),
+          ]),
+          look: "frame",
+        },
+        { geo: s.box(HOT, 0.04, HOT, 0.4, -0.4, 1.2), look: "heat" },
+        { geo: s.cyl(0.15, 0.15, 0.02, 0.4, -0.37, 1.2, 40), look: "hotWafer" },
+        { geo: s.box(COOL, 0.04, COOL, 0.4, -0.4, -1.3), look: "white" },
+        { geo: s.cyl(0.15, 0.15, 0.02, 0.4, -0.37, -1.3, 40), look: "dark" },
+      ]
+    : [
+        { geo: shield, look: "mirror" },
+        {
+          geo: s.merge([
+            s.box(1.7, 0.12, 0.12, -0.65, -0.3, 0),
+            s.box(0.12, 0.12, 2.2, 0, -0.4, 0.4),
+            s.cyl(0.22, 0.25, 0.2, 0, -0.12, 0, 20),
+          ]),
+          look: "frame",
+        },
+        {
+          geo: s.merge([
+            s.cyl(0.07, 0.1, 0.45, -0.35, 0.65, 0, 10, false, 0, 0.5),
+            s.cyl(0.07, 0.1, 0.45, 0.35, 0.65, 0, 10, false, 0, -0.5),
+          ]),
+          look: "dark",
+        },
+        { geo: s.box(0.9, 0.04, 0.6, 0.2, -0.4, 1.4), look: "heat" },
+        { geo: s.box(2.6, 0.04, 1.6, 0.6, -0.4, -1.6), look: "dark" },
+      ];
   const STEP = 11;
   const xz = hexDisc(n, STEP, 0.2, 4);
   const mats = new Float32Array(n * 16);
@@ -1177,7 +1225,14 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     seed[i] = r();
     at.set([x, m.elements[13], z], i * 3);
   }
-  const rigs = makeCrowd(ctx, parts, { ...looks.looks, heat }, mats, grow, seed);
+  const rigs = makeCrowd(
+    ctx,
+    parts,
+    { ...looks.looks, heat, ...(hotWafer ? { hotWafer } : {}) },
+    mats,
+    grow,
+    seed,
+  );
   scene.add(rigs.group);
   const waferGeo = new T.CircleGeometry(0.15, 48);
   waferGeo.rotateX(-Math.PI / 2);
@@ -1186,6 +1241,8 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   const wm = waferMaterial(ctx, new T.Vector3(0, 1, 0), clock);
   const wafers = new T.InstancedMesh(waferGeo, wm.mat, n);
   wafers.frustumCulled = false;
+  // Hot logic is finished compute, not a wafer being written: no turntable, no beams.
+  wafers.visible = !hotAct;
   scene.add(wafers);
   const accent = new T.Color(ctx.colour);
   const beamList: Parameters<typeof lines>[1] = [];
@@ -1218,6 +1275,7 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     speed: 3,
     gain: 1,
   });
+  beams.lines.visible = !hotAct;
   scene.add(beams.lines);
   const gp = new Float32Array(n * 6);
   const gg = new Float32Array(n * 4);
@@ -1226,10 +1284,16 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   const hot = accent.clone().lerp(new T.Color("#ffffff"), 0.4).multiplyScalar(2);
   for (let i = 0; i < n; i++) {
     const [x, y, z] = [at[i * 3] as number, at[i * 3 + 1] as number, at[i * 3 + 2] as number];
-    gp.set([x, y + 0.01, z, x + 0.2, y - 0.38, z + 1.4], i * 6);
     const st = (grow[i * 2] as number) + (grow[i * 2 + 1] as number);
     gg.set([st, 0.01, st, 0.01], i * 4);
-    gc.set([hot.r, hot.g, hot.b, red.r, red.g, red.b], i * 6);
+    if (hotAct) {
+      // The hot wafer and its radiator both glow dull red; the cool module does not glow.
+      gp.set([x + 0.4, y - 0.35, z + 1.2, x + 0.4, y - 0.38, z + 1.2 + HOT * 0.4], i * 6);
+      gc.set([red.r, red.g, red.b, red.r, red.g, red.b], i * 6);
+    } else {
+      gp.set([x, y + 0.01, z, x + 0.2, y - 0.38, z + 1.4], i * 6);
+      gc.set([hot.r, hot.g, hot.b, red.r, red.g, red.b], i * 6);
+    }
   }
   const glows = makeGlows(ctx, clock, {
     position: gp,
@@ -1244,18 +1308,23 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   const frame = crowd(at);
   const count = standing(n);
   const turn = new T.Matrix4();
+  // The story opens close on the first wafer, or on the first hot and cool pair, both in frame.
+  const D0 = hotAct ? 4.6 : 1.1;
+  const look0: V3 = hotAct ? [0.4, -0.4, -0.1] : [0, 0, 0];
   return {
-    noun: ["wafer", "wafers"],
+    noun: hotAct ? ["hot module", "hot modules"] : ["wafer", "wafers"],
     built: (p) => clamp01((count(p) - 1) / Math.max(1, n - 1)),
     pose(p) {
       const c = frame(Math.min(n, count(p)));
       const R = c.radius * 1.4 + 3.5;
       const far = R * 2.6;
-      const d = logMix(1.1, far, ramp(p, 0, 1) ** 0.7);
+      const d = logMix(D0, far, ramp(p, 0, 1) ** 0.7);
       // Slide from the first rig to the formation's centre as fast as the camera backs away, so
       // the rigs stay in frame on the way out.
-      const t = (d - 1.1) / Math.max(1e-6, far - 1.1);
-      const target: V3 = [0, 1, 2].map((j) => mix(at[j] as number, c.centre[j] as number, t)) as V3;
+      const t = (d - D0) / Math.max(1e-6, far - D0);
+      const target: V3 = [0, 1, 2].map((j) =>
+        mix((at[j] as number) + (look0[j] as number), c.centre[j] as number, t),
+      ) as V3;
       return orbitView(
         target,
         d,
@@ -1269,7 +1338,7 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       clock.uBuilt.value = count(p) / n;
       clock.uTime.value = time;
       // Each wafer turns on its table as the beams write.
-      for (let i = 0; i < n; i++) {
+      for (let i = 0; i < (hotAct ? 0 : n); i++) {
         m.fromArray(mats, i * 16);
         turn.makeRotationY(time * 0.4 + (seed[i] as number) * 6);
         m.multiply(turn);
@@ -1288,6 +1357,8 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       for (const x of [backdrop, rigs, looks, beams, glows]) x.dispose();
       for (const part of parts) part.geo.dispose();
       heat.dispose();
+      hotWafer?.dispose();
+      dies?.dispose();
       waferGeo.dispose();
       wm.mat.dispose();
       wafers.dispose();
@@ -1327,19 +1398,56 @@ const swarm: Builder = (ctx, o) => {
     lights: true,
     flicker: 0.3,
   });
-  const parts: Part[] = [
-    { geo: s.box(9, 0.04, 9, 0, 0.03, 0), look: "glass" },
-    { geo: s.box(9, 0.04, 9, 0, -0.03, 0), look: "back" },
-    {
-      geo: s.merge([
-        s.box(9.2, 0.12, 0.12, 0, 0, 4.55),
-        s.box(9.2, 0.12, 0.12, 0, 0, -4.55),
-        s.box(0.12, 0.12, 9.2, 4.55, 0, 0),
-        s.box(0.12, 0.12, 9.2, -4.55, 0, 0),
-      ]),
-      look: "frame",
-    },
-  ];
+  // Compute satellites in place of leaves: a bus with two solar wings to the Sun and a pair of
+  // radiators behind it, edge-on to the Sun so they see only cold sky. Wings and all, a satellite
+  // spans less than the lattice's closest spacing, so neighbours never touch.
+  const sats = o.act === "satellites";
+  const heat = sats
+    ? growMaterial(ctx, clock, {
+        grow: "pop",
+        colour: "#1e1210",
+        emissive: "#a8260c",
+        emissiveIntensity: 0.25 + 1.0 * o.radiators,
+        lights: true,
+        flicker: 0.04,
+      })
+    : undefined;
+  const parts: Part[] = sats
+    ? [
+        { geo: s.box(1.8, 1.8, 2.4, 0, 0, 0), look: "white" },
+        {
+          geo: s.merge([s.box(4, 0.06, 2.2, 3.3, 0, 0), s.box(4, 0.06, 2.2, -3.3, 0, 0)]),
+          look: "glass",
+        },
+        {
+          geo: s.merge([
+            s.box(0.5, 0.1, 0.1, 1.15, 0, 0),
+            s.box(0.5, 0.1, 0.1, -1.15, 0, 0),
+            s.cyl(0.16, 0.16, 0.3, 0, -1.05, 0, 10),
+          ]),
+          look: "frame",
+        },
+        {
+          geo: s.merge([
+            s.box(1.6, 3.4, 0.05, 0, -2.6, 1.25),
+            s.box(1.6, 3.4, 0.05, 0, -2.6, -1.25),
+          ]),
+          look: "heat",
+        },
+      ]
+    : [
+        { geo: s.box(9, 0.04, 9, 0, 0.03, 0), look: "glass" },
+        { geo: s.box(9, 0.04, 9, 0, -0.03, 0), look: "back" },
+        {
+          geo: s.merge([
+            s.box(9.2, 0.12, 0.12, 0, 0, 4.55),
+            s.box(9.2, 0.12, 0.12, 0, 0, -4.55),
+            s.box(0.12, 0.12, 9.2, 4.55, 0, 0),
+            s.box(0.12, 0.12, 9.2, -4.55, 0, 0),
+          ]),
+          look: "frame",
+        },
+      ];
   // Every leaf turns its face (local +y) to the Sun.
   const face = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), sunDir);
   const unitScale = new T.Vector3(1, 1, 1);
@@ -1358,10 +1466,18 @@ const swarm: Builder = (ctx, o) => {
     seed[i] = r();
     at.set([v.x, v.y, v.z], i * 3);
   }
-  const leaves = makeCrowd(ctx, parts, { ...looks.looks, back }, mats, grow, seed);
+  const leaves = makeCrowd(
+    ctx,
+    parts,
+    { ...looks.looks, back, ...(heat ? { heat } : {}) },
+    mats,
+    grow,
+    seed,
+  );
   scene.add(leaves.group);
   const glowsAt = new Float32Array(n * 3);
-  const under = sunDir.clone().multiplyScalar(-0.8);
+  // The leaf's chiplets on its back, or the satellite's laser terminal under its bus.
+  const under = sunDir.clone().multiplyScalar(sats ? -1.1 : -0.8);
   for (let i = 0; i < n; i++)
     glowsAt.set(
       [
@@ -1428,7 +1544,7 @@ const swarm: Builder = (ctx, o) => {
   const frame = crowd(at);
   const count = standing(n);
   return {
-    noun: ["leaf", "leaves"],
+    noun: sats ? ["satellite", "satellites"] : ["leaf", "leaves"],
     built: (p) => clamp01((count(p) - 1) / Math.max(1, n - 1)),
     pose(p) {
       const c = frame(Math.min(n, count(p)));
@@ -1454,6 +1570,7 @@ const swarm: Builder = (ctx, o) => {
       for (const x of [backdrop, leaves, looks, glows, links]) x.dispose();
       for (const part of parts) part.geo.dispose();
       back.dispose();
+      heat?.dispose();
       chips.dispose();
     },
   };

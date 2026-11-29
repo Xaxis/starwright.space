@@ -19,7 +19,9 @@ const compute: Kind = (ctx) => {
     radiators: clamp01(Number(P.radiators ?? 0.3)),
     orbit: P.orbit === true || P.orbit === "true",
     checkpoint: P.checkpoint === true,
-    act: (["fans", "fibre", "chain", "glass"] as const).find((a) => a === P.act),
+    act: (["fans", "fibre", "chain", "glass", "hot", "satellites"] as const).find(
+      (a) => a === P.act,
+    ),
   });
   const beats = storyBeats(ctx).map((b) => {
     const k = Math.max(1, Math.round(1 + (racks - 1) * world.built(b.at)));

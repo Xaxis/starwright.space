@@ -17,6 +17,9 @@
  *           with every doubling
  *   container  (cube) each copy is a shipping container on a rural site; the first opens out into
  *           its workshop, its sides folding down into decks, and the next takes shape beside it
+ *   bench   (fab, on the Moon) the story opens in a lab on Earth, on the one-tonne bench loop
+ *           casting its own frames and then the ten-tonne loop beside it; over the pilot beat the
+ *           lab gives way to the Moon, where the seed lands and the colony spreads
  */
 
 import type * as THREE from "three";
@@ -24,6 +27,7 @@ import { rng } from "../lib/particles.ts";
 import { makeFlow, makeGlows, makeLinks } from "../lib/systems/glow.ts";
 import { growMaterial, makeClock, makeCrowd, type Part } from "../lib/systems/grow.ts";
 import {
+  clamp01,
   crowd,
   grouped,
   mix,
@@ -60,10 +64,11 @@ const replicator: Kind = (ctx) => {
   const G = Math.max(1, Math.min(12, Math.round(Number(ctx.params.generations ?? 8)) || 8));
   const closure = Math.max(0, Math.min(1, Number(ctx.params.closure ?? 0.9)));
   const desert = unitName === "fab" && ctx.params.world === "desert";
-  const motif = (["key", "term", "coupon", "container"] as const).find(
+  const motif = (["key", "term", "coupon", "container", "bench"] as const).find(
     (m) => m === ctx.params.motif,
   );
   const container = motif === "container" && unitName === "cube";
+  const bench = motif === "bench" && unitName === "fab" && !desert;
   const N = 2 ** G;
   const rand = rng(31 + G);
   const s = shapes(T);
@@ -328,6 +333,28 @@ const replicator: Kind = (ctx) => {
   const genOf = (k: number) => (k === 0 ? 0 : Math.floor(Math.log2(k)) + 1);
   /** When each copy starts going up, on the clock in generations, and how long it takes. */
   const BUILD = 0.42;
+  // Bench: the story follows the record's path, six phases, one beat each (0, 0.2, ..., 1). The
+  // one-tonne loop casts its frames (bench) and the ten-tonne loop stands beside it (prototype).
+  // On the way to the pilot beat the lab gives way to the Moon (FADE) as the seed lands and stands
+  // up (LANDED), so the pilot beat shows the seed alone on the Moon. Ten doublings on, the first
+  // plant is a thousand times the seed (PLANT), as its beat says; the last two beats turn the
+  // finished plant under a rising camera.
+  const FADE: [number, number] = [0.26, 0.38];
+  const LANDED: [number, number] = [0.32, 0.4];
+  const PLANT = 0.6;
+  // The camera cannot keep up with ten doublings in one beat without leaping, so on the Moon it
+  // frames the colony on a gentler clock of its own: the copies spread out past the frame's edges
+  // and the pull-back goes on revealing them to the end.
+  const benchCamera = (p: number) => {
+    const t = clamp01((p - 0.32) / 0.68);
+    return mix(-2 + BUILD + 0.08, G + 0.3, (1 - (1 - t) ** 1.2) * ramp(t, 0, 0.2));
+  };
+  const benchClock = (p: number) =>
+    p < LANDED[1]
+      ? mix(-2, -2 + BUILD + 0.08, ramp(p, LANDED[0], LANDED[1]))
+      : p < PLANT
+        ? mix(-2 + BUILD + 0.08, G, ramp(p, LANDED[1], PLANT))
+        : mix(G, G + 0.3, ramp(p, PLANT, 1));
   const start = new Float32Array(N);
   start[0] = -2;
   for (let k = 1; k < N; k++) {
@@ -398,7 +425,7 @@ const replicator: Kind = (ctx) => {
    * (the last copy's lights are full a fifth of a generation after it is finished, or after its
    * key arrives).
    */
-  const gens = (p: number) => mix(0.18, G + 0.3 + WAIT * 1.3, p);
+  const gens = (p: number) => (bench ? benchClock(p) : mix(0.18, G + 0.3 + WAIT * 1.3, p));
 
   // --- Sky and ground ----------------------------------------------------------------------------
   const preset = SKIES[def.sky] ?? (SKIES.void as (typeof SKIES)["void"]);
@@ -414,6 +441,237 @@ const replicator: Kind = (ctx) => {
   const skyEarth =
     unitName === "fab" && !desert ? makeSkyEarth(ctx, sky, viewAz + 0.28, 0.1) : undefined;
   if (skyEarth) scene.add(skyEarth.group);
+
+  // --- The bench (motif bench): the loop's first two phases, in a lab on Earth ------------------
+  // A one-tonne loop on a bench: a furnace fed with lunar simulant from its hopper, a mould, and
+  // two arms, one ladling melt from the furnace into the mould and one stacking each cast frame at
+  // the bench's end, ten in turn. Then the ten-tonne loop rises beside it,
+  // a gantry of cast frames over a bigger furnace and casting line, with the small chip fab it
+  // builds. Over FADE the lab's floor, sky and light give way to the Moon's and the rigs fade out.
+  // Everything is set from progress alone.
+  const lab = (() => {
+    if (!bench) return undefined;
+    const voidSky = SKIES.void as typeof sky.preset;
+    const labSky = makeGroundSky(ctx, voidSky);
+    const floor = makeTerrain(ctx, "floor", labSky, 40, { fade: true });
+    scene.add(floor.mesh);
+    // The sky's colours and the light, lab and Moon, for the cross-fade.
+    const skyMat = sky.mesh.material as THREE.ShaderMaterial;
+    // Every one of these uniforms is set by makeGroundSky.
+    const uni = (u: string) => skyMat.uniforms[u] as { value: unknown };
+    const keys = [
+      ["cZenith", "zenith"],
+      ["cSunward", "sunward"],
+      ["cAnti", "anti"],
+      ["cBelt", "belt"],
+      ["cGround", "ground"],
+      ["cSun", "sun"],
+    ] as const;
+    const skyLab = keys.map(([, k]) => new T.Color(voidSky[k]));
+    const skyMoon = keys.map(([u]) => (uni(u).value as THREE.Color).clone());
+    const nums = [
+      ["uGlow", voidSky.glow],
+      ["uStars", voidSky.stars],
+      ["uClouds", voidSky.clouds],
+    ] as const;
+    const numMoon = nums.map(([u]) => uni(u).value as number);
+    const hor = new T.Color(voidSky.anti).lerp(new T.Color(voidSky.sunward), 0.35);
+    const sunLab = new T.Color(voidSky.sun);
+    const sunMoon = light.sun.color.clone();
+    const sunI = [voidSky.light, light.sun.intensity];
+    const fillLab = new T.Color(voidSky.zenith).lerp(hor, 0.6);
+    const fillMoon = light.fill.color.clone();
+    const fillGroundLab = new T.Color(voidSky.ground);
+    const fillGroundMoon = light.fill.groundColor.clone();
+    const fillI = [voidSky.fill * 0.6, light.fill.intensity];
+    const fogLab = new T.Color(voidSky.anti).lerp(new T.Color(voidSky.sunward), 0.15);
+    const fogMoon = light.fog.color.clone();
+
+    const mat = (o: ConstructorParameters<typeof T.MeshStandardMaterial>[0]) =>
+      new T.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2, ...o, transparent: true });
+    const steel = mat({ color: "#9aa1ab", roughness: 0.4, metalness: 0.7 });
+    const dark = mat({ color: "#2a2c31", metalness: 0.4 });
+    const basalt = mat({ color: "#3b3836", roughness: 0.85, metalness: 0.1 });
+    const simulant = mat({ color: "#8d8880", roughness: 0.95, metalness: 0 });
+    const white = mat({ color: "#e6e8ec", roughness: 0.5, metalness: 0.1 });
+    const melt = mat({ color: "#301008", emissive: "#ff6a1a", emissiveIntensity: 3 });
+    const mould = mat({ color: "#2a1a14", emissive: "#ff6a1a", emissiveIntensity: 0 });
+    const band = mat({ color: "#202020", emissive: accent, emissiveIntensity: 1.6 });
+    const mats = [steel, dark, basalt, simulant, white, melt, mould, band];
+    const geos: THREE.BufferGeometry[] = [];
+    const group = new T.Group();
+    scene.add(group);
+    const add = (geo: THREE.BufferGeometry, m: InstanceType<typeof T.MeshStandardMaterial>) => {
+      geos.push(geo);
+      const mesh = new T.Mesh(geo, m);
+      group.add(mesh);
+      return mesh;
+    };
+
+    // The one-tonne loop on its bench.
+    const legs: THREE.BufferGeometry[] = [];
+    for (const x of [-0.95, 1.35])
+      for (const z of [-0.42, 0.42]) legs.push(s.box(0.08, 0.86, 0.08, x, 0.43, z));
+    add(s.merge([s.box(2.6, 0.08, 1, 0.2, 0.9, 0), ...legs]), steel);
+    add(
+      s.merge([
+        s.box(0.7, 0.8, 0.7, -0.75, 1.34, 0),
+        s.cyl(0.14, 0.18, 0.16, 1.15, 1.02, -0.3, 12),
+        s.cyl(0.08, 0.1, 0.16, -0.25, 1.02, 0.38, 12),
+      ]),
+      dark,
+    );
+    add(
+      s.merge([s.cyl(0.32, 0.12, 0.5, -0.75, 2.0, 0, 12), s.box(0.5, 0.4, 0.4, -1.7, 0.2, 0.45)]),
+      simulant,
+    );
+    add(s.box(0.26, 0.16, 0.04, -0.75, 1.18, 0.37), melt);
+    add(s.box(0.7, 0.05, 0.5, 0.3, 0.965, 0), mould);
+    // Each arm turns about its post (local x is its reach) and reaches out to length.
+    const armGeo = s.merge([s.box(1, 0.07, 0.07, 0.5, 0, 0), s.box(0.06, 0.18, 0.06, 1, -0.09, 0)]);
+    geos.push(armGeo);
+    const arm = (x: number, z: number) => {
+      const a = new T.Mesh(armGeo, steel);
+      a.position.set(x, 1.14, z);
+      group.add(a);
+      return a;
+    };
+    const stacker = arm(1.15, -0.3);
+    const ladler = arm(-0.25, 0.38);
+    const MOULD: [number, number, number] = [0.3, 0.99, 0];
+    const STACK: [number, number] = [1.0, 0.25];
+    const TAP: [number, number] = [-0.75, 0.45];
+    const aim = (a: THREE.Mesh, x: number, z: number) => [
+      Math.atan2(-(z - a.position.z), x - a.position.x),
+      Math.hypot(x - a.position.x, z - a.position.z),
+    ];
+    const [toMould = 0, rMould = 1] = aim(stacker, MOULD[0], MOULD[2]);
+    const [toStack = 0, rStack = 1] = aim(stacker, STACK[0], STACK[1]);
+    const [ladleMould = 0, rLadleMould = 1] = aim(ladler, MOULD[0], MOULD[2]);
+    const [ladleTap = 0, rLadleTap = 1] = aim(ladler, TAP[0], TAP[1]);
+    // The frames it casts: ten on the stack, and the one in the mould or in the arm's grip.
+    const FRAMES = 10;
+    const frameGeo = s.merge([
+      s.box(0.6, 0.04, 0.05, 0, 0.02, 0.2),
+      s.box(0.6, 0.04, 0.05, 0, 0.02, -0.2),
+      s.box(0.05, 0.04, 0.45, 0.275, 0.02, 0),
+      s.box(0.05, 0.04, 0.45, -0.275, 0.02, 0),
+    ]);
+    geos.push(frameGeo);
+    const frames = new T.InstancedMesh(frameGeo, basalt, FRAMES + 1);
+    group.add(frames);
+
+    // The ten-tonne loop beside it: each part rises from the floor over its own window.
+    const posts: THREE.BufferGeometry[] = [];
+    for (const x of [-9, -3])
+      for (const z of [-3.5, -0.5]) posts.push(s.box(0.25, 3.2, 0.25, x, 1.6, z));
+    const rising: [InstanceType<typeof T.Mesh>, number, number][] = [
+      [
+        add(
+          s.merge([
+            ...posts,
+            s.box(6.25, 0.25, 0.25, -6, 3.1, -3.5),
+            s.box(6.25, 0.25, 0.25, -6, 3.1, -0.5),
+            s.box(0.25, 0.25, 3.25, -9, 3.1, -2),
+            s.box(0.25, 0.25, 3.25, -3, 3.1, -2),
+          ]),
+          basalt,
+        ),
+        0.1,
+        0.15,
+      ],
+      [add(s.box(1.6, 2.2, 1.6, -7.7, 1.1, -2), dark), 0.12, 0.17],
+      [add(s.box(0.5, 0.3, 0.05, -7.7, 1.3, -1.18), melt), 0.12, 0.17],
+      [add(s.box(3, 0.9, 1.2, -5, 0.45, -2), steel), 0.13, 0.18],
+      [add(s.box(2.6, 2.4, 2.2, -6, 1.2, 1.4), white), 0.14, 0.19],
+      [add(s.box(2.64, 0.22, 2.24, -6, 1.9, 1.4), band), 0.14, 0.19],
+    ];
+    const fm = new T.Matrix4();
+    const fq = new T.Quaternion();
+    const fv = new T.Vector3();
+    const fs = new T.Vector3();
+    return {
+      /** The lab's camera: close on the bench, then back to take in the bigger loop. */
+      view(p: number): { target: [number, number, number]; d: number } {
+        const w = ramp(p, 0.06, 0.2);
+        return {
+          target: [mix(0.2, -3.2, w), mix(0.95, 1, w), mix(0, -0.6, w)],
+          d: 5.2 * (18 / 5.2) ** ramp(p, 0, 0.22),
+        };
+      },
+      /** How far the camera has gone over from the lab to the Moon. */
+      blend(p: number) {
+        return ramp(p, 0.22, 0.5);
+      },
+      update(time: number, p: number, camera: THREE.Camera) {
+        const t = ramp(p, FADE[0], FADE[1]);
+        keys.forEach(([u], i) => {
+          (uni(u).value as THREE.Color)
+            .copy(skyLab[i] as THREE.Color)
+            .lerp(skyMoon[i] as THREE.Color, t);
+        });
+        nums.forEach(([u, v], i) => {
+          uni(u).value = mix(v, numMoon[i] as number, t);
+        });
+        light.sun.color.copy(sunLab).lerp(sunMoon, t);
+        light.sun.intensity = mix(sunI[0] as number, sunI[1] as number, t);
+        light.fill.color.copy(fillLab).lerp(fillMoon, t);
+        light.fill.groundColor.copy(fillGroundLab).lerp(fillGroundMoon, t);
+        light.fill.intensity = mix(fillI[0] as number, fillI[1] as number, t);
+        light.fog.color.copy(fogLab).lerp(fogMoon, t);
+        floor.fade(1 - t);
+        floor.update(time, camera);
+        ground.mesh.visible = t > 0.001;
+        if (skyEarth) skyEarth.group.visible = t > 0.5;
+        for (const m of mats) m.opacity = 1 - t;
+        group.visible = t < 0.999;
+        // Casting, one frame a cycle: the ladling arm pours melt into the mould, which glows and
+        // cools as the frame sets, and goes back to the furnace's tap for more; the stacking arm
+        // lifts the frame onto the stack and comes back. Every motion ends where the next cycle's
+        // begins, so the cycles run on without a jump.
+        const cast = FRAMES * clamp01((p - 0.02) / 0.11);
+        const n = Math.floor(cast);
+        const f = cast - n;
+        const pouring = n < FRAMES;
+        mould.emissiveIntensity = pouring ? 2.6 * ramp(f, 0, 0.08) * (1 - ramp(f, 0.15, 0.6)) : 0;
+        const ladle = pouring ? ramp(f, 0.2, 0.35) - ramp(f, 0.85, 1) : 0;
+        ladler.rotation.y = mix(ladleMould, ladleTap, ladle);
+        ladler.scale.x = mix(rLadleMould, rLadleTap, ladle);
+        const swing = pouring ? ramp(f, 0.6, 0.8) - ramp(f, 0.92, 1) : 0;
+        const turn = mix(toMould, toStack, swing);
+        const reach = mix(rMould, rStack, swing);
+        stacker.rotation.y = turn;
+        stacker.scale.x = reach;
+        const placed = (i: number) => cast - i >= 0.8;
+        for (let i = 0; i < FRAMES; i++) {
+          const k = placed(i) ? 1 : 1e-3;
+          fs.set(k, k, k);
+          fm.compose(fv.set(STACK[0], 0.94 + 0.045 * i, STACK[1]), fq, fs);
+          frames.setMatrixAt(i, fm);
+        }
+        // The frame being made: it sets in the mould, then rides the stacking arm's grip on an arc
+        // to the top of the stack, where the stack's own frame takes its place.
+        const held = pouring && f >= 0.04 && !placed(n);
+        const k = held ? ramp(f, 0.04, 0.12) : 1e-3;
+        const ride = ramp(f, 0.6, 0.8);
+        fs.set(Math.max(1e-3, k), Math.max(1e-3, k), Math.max(1e-3, k));
+        fv.set(
+          stacker.position.x + reach * Math.cos(turn),
+          mix(MOULD[1] - 0.025, 0.94 + 0.045 * n, ride) + 0.15 * Math.sin(Math.PI * ride),
+          stacker.position.z - reach * Math.sin(turn),
+        );
+        frames.setMatrixAt(FRAMES, fm.compose(fv, fq, fs));
+        frames.instanceMatrix.needsUpdate = true;
+        for (const [mesh, a, b] of rising) mesh.scale.y = Math.max(1e-3, ramp(p, a, b));
+      },
+      dispose() {
+        labSky.dispose();
+        floor.dispose();
+        for (const g of geos) g.dispose();
+        for (const m of mats) m.dispose();
+      },
+    };
+  })();
 
   // --- The copies, their lights and their family tree --------------------------------------------
   // Each copy's power: what its licence lets its lights show (1 when there is no licence).
@@ -728,7 +986,10 @@ const replicator: Kind = (ctx) => {
   const B = Math.min(8, N);
   const branch = new Uint8Array(N);
   for (let k = 0; k < N; k++) branch[k] = k < B ? k : (branch[supplier[k] as number] as number);
-  const TERM = 14;
+  // A licence runs about two generations of the story, so which branches are lapsed is a matter of
+  // where the story is, not of the clock: scrubbed or paused, the tree shows the same licences.
+  // Slow enough that each lapse and renewal spans more than a step of a scrubbed story.
+  const TERMS = Math.min(0.5, 3 / G);
 
   // Cells live in a culture: motes of nutrient drift through it.
   const motes =
@@ -759,22 +1020,41 @@ const replicator: Kind = (ctx) => {
   const disc = (k: number) => def.step * 0.371 * Math.sqrt(k);
   const pose = (p: number): View => {
     // The seed and the copies under way: smooth in progress, so the pull-back never kinks.
-    const k = Math.min(N, 1 + 2 ** gens(p));
+    const k = Math.min(N, 1 + 2 ** (bench ? benchCamera(p) : gens(p)));
     const c = frame(k);
     const spread = mix(disc(k), c.radius, ramp(Math.log2(k), 3, 6));
     const R = Math.max(def.step * 0.6, spread * 1.4 + big * 0.35);
     const d = Math.max(big * 2.2, R * 2.3);
     const el = mix(unitName === "fab" ? 0.17 : 0.3, 0.78, ramp(p, 0, 1) ** 0.7);
     const az = mix(azStart, azEnd, ramp(p, 0, 1));
-    const view = orbitView([c.centre[0], 0, c.centre[2]], d, az, el, 0.2, 5);
-    view.target = [c.centre[0], h * 0.4 * (1 - ramp(p, 0, 0.4)), c.centre[2]];
+    let target: [number, number, number] = [
+      c.centre[0],
+      h * 0.4 * (1 - ramp(p, 0, 0.4)),
+      c.centre[2],
+    ];
+    let dist = d;
+    if (lab) {
+      // From the lab's framing to the Moon's, in distance by ratio so the pull-back is even.
+      const b = lab.blend(p);
+      const l = lab.view(p);
+      target = [0, 1, 2].map((j) => mix(l.target[j] as number, target[j] as number, b)) as [
+        number,
+        number,
+        number,
+      ];
+      dist = Math.exp(mix(Math.log(l.d), Math.log(d), b));
+    }
+    const view = orbitView([target[0], 0, target[2]], dist, az, el, 0.2, 5);
+    view.target = target;
     return view;
   };
 
   const beats = storyBeats(ctx).map((b) => {
     const gc = gens(b.at);
-    const done = 2 ** Math.min(G, Math.floor(gc));
-    const gen = Math.min(G, Math.floor(gc) + 1);
+    // In the lab, before the seed stands on the Moon, there is nothing there to count.
+    if (gc < -2 + BUILD) return { ...b, meter: b.meter ?? b.title };
+    const done = 2 ** Math.min(G, Math.floor(Math.max(0, gc)));
+    const gen = Math.min(G, Math.floor(Math.max(0, gc)) + 1);
     return {
       ...b,
       meter: `${b.meter ?? b.title} · gen ${gen} · ${grouped(done)} ${done === 1 ? "unit" : "units"}`,
@@ -798,9 +1078,13 @@ const replicator: Kind = (ctx) => {
             const on = ramp(gc, at, at + 0.1);
             w = on + 0.8 * on * (1 - ramp(gc, at + 0.1, at + 0.4));
           } else {
-            const u = (((time / TERM + ((branch[k] as number) + 0.5) / B) % 1) + 1) % 1;
-            const lapse = ramp(u, 0.78, 0.82);
-            w = mix(1 - (0.15 * u) / 0.8, 0.18, lapse) + 0.9 * Math.exp(-u * 25);
+            const u = (((gc * TERMS + ((branch[k] as number) + 0.5) / B) % 1) + 1) % 1;
+            // Lit, fading a little as the term runs; lapsed and dim; renewed, with a flare that
+            // settles. The flare peaks as one term ends and the next begins, so the cycle is
+            // continuous across the wrap.
+            const lit = 1 - (0.15 * Math.min(u, 0.62)) / 0.62;
+            const held = mix(lit, 0.18, ramp(u, 0.62, 0.72));
+            w = mix(held, 1.9, ramp(u, 0.9, 1)) + 0.9 * (1 - ramp(u, 0, 0.12));
           }
           power[k] = w;
           for (let j = 0; j < nl; j++) {
@@ -830,6 +1114,8 @@ const replicator: Kind = (ctx) => {
       sky.update(camera, time);
       light.update(viewDistance(camera));
       ground.update(time, camera);
+      // After the light, so the lab's floor reads this frame's fog.
+      lab?.update(time, p, camera);
       skyEarth?.update(time, camera);
       glows.update(px);
       motes?.update(px);
@@ -852,6 +1138,7 @@ const replicator: Kind = (ctx) => {
       keys?.dispose();
       coupon?.dispose();
       opening?.dispose();
+      lab?.dispose();
     },
   };
 };

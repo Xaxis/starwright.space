@@ -3,9 +3,8 @@ title: Hot Core Logic
 domain: computation
 for: [compute-radiators]
 pitch: >-
-  Computers in space that run at 600 kelvin, hot enough to glow faintly, in silicon carbide
-  instead of silicon, so their radiators shrink about elevenfold and the mass of orbital computing
-  falls with them.
+  Computers in space that run at 600 kelvin, in silicon carbide instead of silicon, so their
+  radiators shrink about elevenfold and the mass of orbital computing falls with them.
 principle: >-
   A radiator sheds sigma T to the fourth per square metre ({stefan-boltzmann}). Silicon chips must
   stay below about 360 K, so space radiators run near 330 K. Silicon electronics start to fail above
@@ -80,5 +79,5 @@ risks: >-
   is an acceptable result.
 scene:
   kind: compute
-  focus: A compute wafer glowing dull red, its small radiator beside it, against a larger cool one for comparison.
-  params: { kind: wafer, racks: 4, radiators: 0.35, orbit: true }
+  focus: A compute wafer at 600 kelvin, glowing dull red in the infrared, on its small radiator beside a cool module on one about eleven times larger.
+  params: { kind: wafer, racks: 4, radiators: 0.35, orbit: true, act: hot }

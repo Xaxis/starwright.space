@@ -158,8 +158,8 @@ export const SCENE_PARAMS = {
     closure: share.optional(),
     /** Fab only: where the seed lands, the Moon (default) or a desert on Earth. */
     world: z.enum(["moon", "desert"]).optional(),
-    /** key: each new copy stands dark until its key arrives from the register; term: each branch lit only while its licence is valid, renewed in turn; coupon: each lit copy sends its share of output home; container (cube only): each copy is a shipping container on a rural site, the first opening into its workshop, its sides folding down into decks, the next taking shape beside it. */
-    motif: z.enum(["key", "term", "coupon", "container"]).optional(),
+    /** key: each new copy stands dark until its key arrives from the register; term: each branch lit only while its licence is valid, renewed in turn; coupon: each lit copy sends its share of output home; container (cube only): each copy is a shipping container on a rural site, the first opening into its workshop, its sides folding down into decks, the next taking shape beside it; bench (fab): the story opens in a lab on Earth on the one-tonne bench loop casting its own frames, then the ten-tonne loop beside it, and over the pilot beat the lab gives way to the Moon, where the seed lands and the colony spreads. */
+    motif: z.enum(["key", "term", "coupon", "container", "bench"]).optional(),
   }),
   reactor: z.strictObject({
     type: z.enum(["tokamak", "stellarator", "laser", "fission", "geothermal", "thermal"]),
@@ -416,8 +416,11 @@ export const SCENE_PARAMS = {
      * detector array, the wells filling before each readout (fans). Quantum: a few glass fibres carry
      * the control pulses down where coax bundles ran (fibre). Wafer: one wafer carried through a
      * chain of sealed chambers, each beam writing as it passes (chain), or transistors drawn layer by
-     * layer on a square sheet of glass (glass). */
-    act: z.enum(["fans", "fibre", "chain", "glass"]).optional(),
+     * layer on a square sheet of glass (glass), or in orbit, a compute wafer at 600 K on its own
+     * small radiator beside a cool module whose radiator is about eleven times larger (hot). Swarm:
+     * compute satellites, a bus with solar wings to the Sun and radiators edge-on, in place of
+     * leaves (satellites). */
+    act: z.enum(["fans", "fibre", "chain", "glass", "hot", "satellites"]).optional(),
   }),
 } satisfies Record<SceneKind, z.ZodType>;
 

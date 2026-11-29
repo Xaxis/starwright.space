@@ -58,6 +58,7 @@ uniform vec3 uSite;
 uniform float uWither;
 uniform float fogNear;
 uniform float fogFar;
+uniform float uAlpha;
 varying vec3 vWorld;
 ${NOISE}
 ${SKY_GLSL}
@@ -329,7 +330,7 @@ void main() {
   float fog = smoothstep(fogNear, fogFar, dist);
   vec3 away = vWorld - uCam;
   c = mix(c, skyColour(normalize(vec3(away.x, 0.0, away.z))), fog);
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(c, uAlpha);
   ${FRAG_TAIL}
 }`;
 
@@ -339,6 +340,8 @@ export interface Terrain {
   update(time: number, camera: THREE.Camera, heal?: number): void;
   /** Where the site's front stands (pasture, rock): its centre and radius, metres. */
   site(x: number, z: number, radius: number): void;
+  /** A fading ground's opacity, 0 to 1. */
+  fade(alpha: number): void;
   dispose(): void;
 }
 
@@ -351,6 +354,11 @@ export interface TerrainOptions {
   rock?: boolean;
   /** City only: the city by day, its roofs in daylight greys and its windows and lamps unlit. */
   day?: boolean;
+  /**
+   * A ground laid over another and faded out over it (a lab's floor giving way to the Moon): drawn
+   * after the ground beneath, without writing depth, at the opacity set by fade().
+   */
+  fade?: boolean;
 }
 
 /**
@@ -410,6 +418,7 @@ export function makeTerrain(
     uWither: { value: opts.wither ?? 0 },
     fogNear: { value: 1000 },
     fogFar: { value: 10000 },
+    uAlpha: { value: 1 },
   };
   const mat = new T.ShaderMaterial({
     vertexShader: VERT,
@@ -421,10 +430,16 @@ export function makeTerrain(
       ...(opts.rock && name === "plain" ? { T_ROCK: "" } : {}),
       ...(opts.day && name === "city" ? { T_DAY: "" } : {}),
     },
+    transparent: opts.fade === true,
+    depthWrite: opts.fade !== true,
+    // Laid on the ground it fades over, so pulled toward the camera to win the depth test there.
+    polygonOffset: opts.fade === true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
   });
   const mesh = new T.Mesh(geo, mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -5;
+  mesh.renderOrder = opts.fade ? -4 : -5;
   return {
     mesh,
     update(time, camera, heal = 0) {
@@ -438,6 +453,10 @@ export function makeTerrain(
     },
     site(x, z, radius) {
       uniforms.uSite.value.set(x, z, radius);
+    },
+    fade(alpha) {
+      uniforms.uAlpha.value = alpha;
+      mesh.visible = alpha > 0.001;
     },
     dispose() {
       geo.dispose();

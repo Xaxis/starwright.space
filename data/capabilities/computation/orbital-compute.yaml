@@ -41,4 +41,4 @@ inventions: [compute-leaf]
 scene:
   kind: compute
   focus: A cluster of compute satellites in tight formation, their solar wings toward the Sun and laser links flickering between them.
-  params: { kind: swarm, racks: 800, radiators: 0.6, orbit: true }
+  params: { kind: swarm, racks: 800, radiators: 0.6, orbit: true, act: satellites }

@@ -45,5 +45,5 @@ gap: >-
 inventions: [magma-probe]
 scene:
   kind: reactor
-  focus: A well reaching down through the crust to rock hot enough to glow.
+  focus: A well reaching down through the crust to superhot rock, glowing in the infrared.
   params: { type: geothermal, glow: 0.8 }

@@ -84,4 +84,4 @@ risks: >-
 scene:
   kind: replicator
   focus: The bench loop casting its own frames, then seeds spreading across the Moon.
-  params: { unit: fab, generations: 10, closure: 0.8 }
+  params: { unit: fab, generations: 10, closure: 0.8, motif: bench }

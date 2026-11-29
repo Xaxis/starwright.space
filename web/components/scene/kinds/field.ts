@@ -262,7 +262,7 @@ const field: Kind = (ctx) => {
   const rock = ctx.params.rock === true;
   // Rock on a panel field lies in strips where each row sheds its rain; around other units it is
   // spread over the plain's fields.
-  const rockStrips = rock && unitName === "panel";
+  const rockStrips = rock && unitName === "panel" && !wet;
   const rockFields = rock && !rockStrips && terrainName === "plain";
   const crews = ctx.params.crews === true;
   const furnace = ctx.params.replaces === "furnace" && terrainName !== "sea";
@@ -600,6 +600,7 @@ const field: Kind = (ctx) => {
         colour: "#2a1024",
         emissive: "#ff4fd8",
         emissiveIntensity: 2.2,
+        power: powered,
         roughness: 0.5,
         metalness: 0,
       })
@@ -612,6 +613,7 @@ const field: Kind = (ctx) => {
           emissiveIntensity: 2.4,
           lights: true,
           flicker: 0,
+          power: powered,
           roughness: 0.5,
           metalness: 0,
         })
@@ -668,6 +670,8 @@ const field: Kind = (ctx) => {
         emissiveIntensity: 0.9,
         lights: true,
         flicker: 0,
+        // A copy with no power, not yet fitted or between batches, lights no pool.
+        power: powered,
         buildGlow: 0,
         transparent: true,
         depthWrite: false,
@@ -1157,10 +1161,15 @@ const field: Kind = (ctx) => {
   const downwind = new T.Vector3(0.8, 0, -0.6).normalize();
   const plumes: Puffs[] = [];
   if (retrofit) {
-    const per = Math.max(1, Math.min(4, Math.floor((2400 * ctx.detail + 300) / n)));
+    const budget = Math.round(2400 * ctx.detail) + 300;
+    const per = Math.max(1, Math.min(4, Math.floor(budget / n)));
+    // Every unfitted copy vents. A field larger than the budget draws its plumes from a share of
+    // the copies, spread evenly, with the first ones (seen close) all included.
+    const early = Math.min(n, 48);
+    const stride = Math.max(1, Math.ceil(n / budget));
     const vent = unitName === "farm" ? [0, 10.4, 0] : [0, unit.size[2] * 0.9, 0];
     const src: PuffSource[] = [];
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n; i += i < early ? 1 : stride) {
       const g0 = grow[i * 2] as number;
       const gl = grow[i * 2 + 1] as number;
       src.push({
@@ -1270,23 +1279,23 @@ const field: Kind = (ctx) => {
   }
   for (const pl of plumes) scene.add(pl.mesh);
   /** Sets each furnace's height: whole until it goes cold, then lowered to the ground. */
+  const furnaceScale = new T.Vector3();
   const placeFurnaces = (k: number) => {
-    const [body, stoves, tapMesh] = furnaces.meshes;
-    furnaces.at.forEach((fa, j) => {
+    for (let j = 0; j < furnaces.at.length; j++) {
+      const fa = furnaces.at[j] as (typeof furnaces.at)[number];
       const h = 1 - ramp(k, fa.cold, fa.down);
       const lit = 1 - ramp(k, fa.cold * 0.8, fa.cold);
-      for (const [mesh, sc] of [
-        [body, h],
-        [stoves, h],
-        [tapMesh, h * lit],
-      ] as const) {
-        if (!mesh) continue;
-        m.compose(v.set(fa.x, 0, fa.z), q.identity(), new T.Vector3(1, Math.max(1e-3, sc), 1));
+      // The meshes are the body, the stoves and the taphole, which also dims as it goes cold.
+      for (let e = 0; e < furnaces.meshes.length; e++) {
+        const mesh = furnaces.meshes[e] as (typeof furnaces.meshes)[number];
+        const sc = e === 2 ? h * lit : h;
+        furnaceScale.set(1, Math.max(1e-3, sc), 1);
+        m.compose(v.set(fa.x, 0, fa.z), q.identity(), furnaceScale);
         if (sc < 1e-3) m.makeScale(0, 0, 0);
         mesh.setMatrixAt(j, m);
         mesh.instanceMatrix.needsUpdate = true;
       }
-    });
+    }
   };
 
   // --- The salt works -----------------------------------------------------------------------------
@@ -1410,9 +1419,10 @@ const field: Kind = (ctx) => {
     );
   }
   /** Fills the pans as the story reaches them. */
+  const panTint = new T.Color();
   const fillPans = (p: number) => {
     if (!works.water) return;
-    const c = new T.Color();
+    const c = panTint;
     panAt.forEach((pa, k) => {
       const f = panFill(p, k);
       c.copy(dryGround).lerp(panColour[k] as typeof dryGround, f);
@@ -1557,33 +1567,35 @@ const field: Kind = (ctx) => {
   const framed = Array.from({ length: TABLE + 1 }, (_, i) =>
     pairs(Math.min(n, standing(i / TABLE))),
   );
-  const framedAt = (p: number) => {
-    const f = Math.min(TABLE, Math.max(0, p * TABLE));
-    const i = Math.min(TABLE - 1, Math.floor(f));
-    const a = framed[i] as ReturnType<typeof pairs>;
-    const b = framed[i + 1] as ReturnType<typeof pairs>;
-    const t = f - i;
-    return { x: mix(a.x, b.x, t), z: mix(a.z, b.z, t), radius: mix(a.radius, b.radius, t) };
-  };
   const SPAN = 0.12;
   const TAPS = 16;
+  // The engine asks for the pose every frame it draws, so the window is summed in place, into one
+  // frame object the pose reuses.
+  const smoothed = { x: 0, z: 0, radius: 0 };
   const smoothFrame = (p: number) => {
-    const h = Math.min(SPAN, p, 1 - p);
-    if (h <= 0) return framedAt(Math.min(1, Math.max(0, p)));
+    const h = Math.max(0, Math.min(SPAN, p, 1 - p));
+    const taps = h > 0 ? TAPS : 0;
     let x = 0;
     let z = 0;
     let radius = 0;
     let sum = 0;
     // A triangular window: the nearest steps count most.
-    for (let q = -TAPS; q <= TAPS; q++) {
-      const w = 1 - Math.abs(q) / (TAPS + 1);
-      const f = framedAt(p + (h * q) / TAPS);
-      x += w * f.x;
-      z += w * f.z;
-      radius += w * f.radius;
+    for (let k = -taps; k <= taps; k++) {
+      const w = 1 - Math.abs(k) / (TAPS + 1);
+      const f = Math.min(TABLE, Math.max(0, (p + (h * k) / TAPS) * TABLE));
+      const i = Math.min(TABLE - 1, Math.floor(f));
+      const a = framed[i] as ReturnType<typeof pairs>;
+      const b = framed[i + 1] as ReturnType<typeof pairs>;
+      const t = f - i;
+      x += w * mix(a.x, b.x, t);
+      z += w * mix(a.z, b.z, t);
+      radius += w * mix(a.radius, b.radius, t);
       sum += w;
     }
-    return { x: x / sum, z: z / sum, radius: radius / sum };
+    smoothed.x = x / sum;
+    smoothed.z = z / sum;
+    smoothed.radius = radius / sum;
+    return smoothed;
   };
   // Beside a wind farm the camera stays lower, so the turbines behind the field stand whole in
   // the frame at the end rather than running out of its top.
