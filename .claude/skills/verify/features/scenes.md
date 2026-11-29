@@ -41,7 +41,7 @@ Motion, without pictures: `tools/motion.ts` steps a page's story 0 to 1 under re
 heavy node tools/motion.ts http://localhost:4527/ http://localhost:4527/capabilities/clean-orbits http://localhost:4527/inventions/noon-beam-launcher --steps 40
 ```
 
-Proves it when: every line has `"pops":[]`, `"flashes":[]`, `still` under about 0.15, `lit.min` of 0.08 or more (below it the frame reads as black; the hero's true-scale stretches were near 0.02 until round 5), `change` above 0.05 and `"errors":[]` (console errors included, so a shader that fails to compile shows). Playing (`.story-play`) never moves progress backward and rests on each beat; under a loaded SwiftShader frames can take seconds, and each frame advances at most 0.1 s of story.
+Proves it when: every line has `"pops":[]`, `"flashes":[]`, `still` under about 0.15, `step.ending` near or under `step.median` (the story comes to rest), `lit.min` of 0.08 or more (below it the frame reads as black; the hero's true-scale stretches were near 0.02 until round 5), `change` above 0.05 and `"errors":[]` (console errors included, so a shader that fails to compile shows). Playing (`.story-play`) never moves progress backward and rests on each beat; under a loaded SwiftShader frames can take seconds, and each frame advances at most 0.1 s of story.
 
 Pictures: each printed line has `"kind":"<kind>"`, `"idle":"1"`, the requested `progress` and `"errors":[]`, and each PNG shows the scene's subject at that point of the story: today's Earth at night, then the Earth and Moon, then the swarm, then the closed swarm around the Sun for the hero; a lit tower with labelled floors and coloured spokes.
 

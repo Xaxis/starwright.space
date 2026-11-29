@@ -5,7 +5,7 @@
  * before. Chromium runs on SwiftShader (tools/lib/chromium.ts), so run it under
  * ~/.claude/claude-core/bin/heavy.
  *
- *   node tools/motion.ts URL... [--steps 40] [--size 480x300]
+ *   node tools/motion.ts URL... [--steps 40] [--size 480x300] [--detail]
  *
  * Each URL prints one JSON line:
  *   lit       the share of sampled pixels that are not black: min (and where), and mean
@@ -14,13 +14,16 @@
  *   flashes   brightness spikes or dips that last three steps or fewer: the frame's mean moves by
  *             more than 0.08 against both frames around it, then comes back
  *   step      how much of the frame changes from one step to the next (share of pixels whose
- *             brightness moves by more than 24 of 255): median and max, and where the max is
+ *             brightness moves by more than 24 of 255): median and max, and where the max is, and
+ *             the largest step in the story's last tenth (ending): a calm ending sits near or
+ *             under the median
  *   pops      steps that change far more than the story's usual step (over 4 times the median
  *             and over 0.12 of the frame): something appearing at once, or the camera jumping
  *   still     the longest run of steps in which under 0.2 percent of the frame changes, as a share
  *             of the story: a stretch where the scrubbed story shows nothing happening
  *   change    how much of the frame differs between the story's first and last steps
  *   ms        the median time to draw one step
+ *   with --detail, also every step's change (diffs) and every frame's mean brightness (means)
  * It exits 1 if a page has no live scene with a story, or throws.
  */
 import { chromium } from "playwright-core";
@@ -36,10 +39,12 @@ const opt = (name: string) => {
   return v;
 };
 const steps = Math.max(4, Number(opt("steps") ?? 40));
+const detail = args.includes("--detail");
+if (detail) args.splice(args.indexOf("--detail"), 1);
 const [w, h] = (opt("size") ?? "480x300").split("x").map(Number);
 const urls = args;
 if (urls.length === 0) {
-  console.error("usage: node tools/motion.ts URL... [--steps 40] [--size 480x300]");
+  console.error("usage: node tools/motion.ts URL... [--steps 40] [--size 480x300] [--detail]");
   process.exit(2);
 }
 
@@ -129,6 +134,7 @@ for (const url of urls) {
     const diffs = frames.slice(1).map((f, i) => changed(frames[i] as number[], f));
     const med = median(diffs);
     const maxAt = diffs.indexOf(Math.max(...diffs));
+    const ending = Math.max(...diffs.slice(-Math.max(1, Math.round(steps / 10))));
     const pops = diffs
       .map((d, i) => ({ at: r3((i + 1) / steps), step: r3(d) }))
       .filter((x) => x.step > 0.12 && x.step > 4 * Math.max(med, 0.005));
@@ -153,12 +159,18 @@ for (const url of urls) {
           white: r3(Math.max(...whites)),
         },
         flashes: flashesIn(means, steps),
-        step: { median: r3(med), max: r3(diffs[maxAt] ?? 0), maxAt: r3((maxAt + 1) / steps) },
+        step: {
+          median: r3(med),
+          max: r3(diffs[maxAt] ?? 0),
+          maxAt: r3((maxAt + 1) / steps),
+          ending: r3(ending),
+        },
         pops,
         still: r3(longest / steps),
         change: r3(changed(frames[0] as number[], frames[frames.length - 1] as number[])),
         ms: median(ms),
         errors,
+        ...(detail ? { diffs: diffs.map(r3), means: means.map(r3) } : {}),
       }),
     );
   } catch (e) {
