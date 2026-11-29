@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: globe
   focus: Farmland parcels across a continent turning green one by one and joining into corridors.
-  params: { green: 0.8, look: farms }
+  params: { green: 0.8, look: farms, act: corridors }

@@ -19,6 +19,18 @@
  *   one beamed off toward the Moon) or dawn (three desert data centres a third of the world apart,
  *   each lighting as dawn reaches it and dimming at dusk, while the Earth turns once under a
  *   camera held to the Sun);
+ * - act: what the story does over the look. offload: heavy work leaving each city for the ring
+ *   in orbit, the city's light dimming as a line rises from it and work flows up, its hottest heat
+ *   fading back toward red; shares: each country's share of the heat budget (the land nearest its
+ *   seat) lit in turn; traffic: each city's streets carrying moving light; storm: a solar storm's
+ *   aurora flaring round both magnetic poles and spreading toward the equator, the grid's
+ *   substations surging and holding; corridors: parcels round the region turning green and
+ *   joining, then reserves along the world's wildlife corridors lighting and the corridors
+ *   drawing through them; spine: one cold line along the sea floor, then the rest in turn, a ring
+ *   linking the continents; capital: money from the finance centres reaching each sunny desert
+ *   ahead of its panels, the flow thickening; fields: today's farmland in the great farming regions
+ *   as fields, retiring to forest and grass as the green share grows, the regions' edges first so
+ *   the wild comes back round the fields, and the fields left growing richer as yields rise;
  * - look: the region the story starts on (villages: central Africa at night, where most of the
  *   new lights arrive).
  *
@@ -357,6 +369,26 @@ float sunny(vec2 ll) {
   d = max(d, blob(ll, vec2(71.0, 26.5), vec2(3.0, 2.5)));
   return d;
 }
+#ifdef FIELDS
+uniform float uFields;   // the share of farmland given back
+uniform float uYield;    // how far yields have risen, 0 to 1
+// The great farming regions, as soft ellipses: centre and half-widths in degrees.
+float farmland(vec2 ll) {
+  float d = blob(ll, vec2(-93.0, 41.0), vec2(13.0, 6.0));
+  d = max(d, blob(ll, vec2(-101.0, 48.0), vec2(12.0, 4.0)));
+  d = max(d, blob(ll, vec2(-61.0, -33.0), vec2(6.0, 5.0)));
+  d = max(d, blob(ll, vec2(-50.0, -16.0), vec2(8.0, 6.0)));
+  d = max(d, blob(ll, vec2(8.0, 49.0), vec2(14.0, 5.0)));
+  d = max(d, blob(ll, vec2(36.0, 49.0), vec2(14.0, 4.5)));
+  d = max(d, blob(ll, vec2(68.0, 52.0), vec2(10.0, 3.0)));
+  d = max(d, blob(ll, vec2(80.0, 26.0), vec2(9.0, 4.5)));
+  d = max(d, blob(ll, vec2(116.0, 35.0), vec2(5.0, 5.0)));
+  d = max(d, blob(ll, vec2(113.0, 29.0), vec2(5.0, 3.0)));
+  d = max(d, blob(ll, vec2(5.0, 12.0), vec2(18.0, 2.5)));
+  d = max(d, blob(ll, vec2(145.0, -33.0), vec2(5.0, 4.0)));
+  return d;
+}
+#endif
 void main() {
   vec3 albedo = texture2D(uDay, vUv).rgb;
   vec2 ll = vec2(vUv.x * 360.0 - 180.0, vUv.y * 180.0 - 90.0);
@@ -446,6 +478,26 @@ void main() {
   col = mix(col, crop, farm);
   col = mix(col, reefCol, reef);
   float a = max(max(cover * 0.92, ice * 0.95), max(farm * 0.92, reef * 0.9));
+#ifdef FIELDS
+  // Fields half a degree across, sown in strips, hedged from each other. Each gives way to forest
+  // and grass once the share passes its draw, lower toward a region's edge so the wild returns
+  // round the fields; those still farmed grow greener as yields rise.
+  float belt = farmland(ll) * land * (1.0 - ice) * (1.0 - step(0.5, panel));
+  vec2 fc = floor(ll * 2.0);
+  vec2 fq = fract(ll * 2.0);
+  float plot = step(0.15, hash13(vec3(fc, 5.0))) * smoothstep(0.15, 0.35, belt);
+  float hedge = step(0.04, fq.x) * step(fq.x, 0.96) * step(0.04, fq.y) * step(fq.y, 0.96);
+  float strips = 2.0 + floor(hash13(vec3(fc, 9.0)) * 3.0);
+  float strip = step(0.5, fract(fq.x * strips));
+  float fdraw = mix(hash13(vec3(fc, 11.0)), belt, 0.5);
+  float gone = smoothstep(fdraw - 0.03, fdraw + 0.03, uFields);
+  vec3 grain = mix(vec3(0.17, 0.14, 0.06), vec3(0.08, 0.15, 0.03), strip);
+  grain = mix(grain, grain * vec3(0.8, 1.25, 0.7) + vec3(0.0, 0.02, 0.0), uYield);
+  vec3 wild = mix(vec3(0.025, 0.08, 0.025), vec3(0.07, 0.11, 0.04), n1);
+  float fieldA = plot * hedge;
+  col = mix(col, mix(grain, wild, gone), fieldA);
+  a = max(a, fieldA * 0.9);
+#endif
   vec3 lit = col * (max(mu, 0.0) * 1.25 + 0.012);
   // Panels over the rest: dark glass, the Sun's glint, and a warm glow of delivered power at dusk.
   float dusk = 1.0 - smoothstep(-0.25, 0.2, mu);
@@ -490,6 +542,13 @@ uniform sampler2D uNightMap;
 uniform vec3 uSun;
 uniform vec3 uHere;
 uniform float uHeat;
+#ifdef COOL
+uniform float uCool;
+#endif
+#ifdef SHARES
+uniform vec3 uSeats[30];
+uniform float uSeatAt[30];
+#endif
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vObj;
@@ -506,11 +565,30 @@ void main() {
   vec2 ll = vec2(vUv.x * 360.0 - 180.0, vUv.y * 180.0 - 90.0);
   float near = clamp(acos(clamp(dot(vObj, uHere), -1.0, 1.0)) / 1.4, 0.0, 1.0);
   float draw = mix(hash13(vec3(floor(ll / 3.0), 11.0)), near, 0.6);
+#ifdef SHARES
+  // Each country's share, the land nearer its seat than any other, lit in turn.
+  float nearest = -2.0;
+  for (int i = 0; i < 30; i++) {
+    float d = dot(normalize(vObj), uSeats[i]);
+    if (d > nearest) {
+      nearest = d;
+      draw = uSeatAt[i];
+    }
+  }
+#endif
   float measured = smoothstep(draw - 0.025, draw + 0.025, uHeat);
   vec3 c = mix(vec3(0.2, 0.01, 0.0), vec3(1.0, 0.26, 0.03), smoothstep(0.03, 0.4, k));
   c = mix(c, vec3(1.0, 0.93, 0.82), smoothstep(0.5, 0.95, k));
   float night = 1.0 - smoothstep(-0.12, 0.18, dot(normalize(vN), normalize(uSun)));
   float glow = smoothstep(0.01, 0.12, k) * measured * (0.35 + 0.65 * night);
+#ifdef SHARES
+  // A share flares as it is lit, then settles.
+  glow *= 1.0 + 1.6 * measured * (1.0 - smoothstep(0.0, 0.08, uHeat - draw));
+#endif
+#ifdef COOL
+  // The costliest heat, the hottest cores, leaves first: white fades back toward red.
+  glow *= 1.0 - uCool * 0.65 * smoothstep(0.35, 0.9, k);
+#endif
   if (glow < 0.003) discard;
   gl_FragColor = vec4(c * glow * 0.9, glow);
   ${FRAG_TAIL}
@@ -549,11 +627,12 @@ void main() {
   float thick = cover * clamp(0.35 + 1.1 * n, 0.0, 1.4) * smoothstep(0.0, 0.25, uVeil);
   float limb = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.2);
   float glance = pow(clamp(dot(-L, V) * 0.5 + 0.5, 0.0, 1.0), 6.0);
-  float light = day * (0.6 + 1.3 * limb + 1.6 * glance);
-  vec3 c = vec3(0.82, 0.9, 1.0) * thick * light * 0.22;
-  float a2 = clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0);
-  if (a2 < 0.002) discard;
-  gl_FragColor = vec4(c, a2);
+  float light = day * (0.3 + 1.3 * limb + 1.6 * glance);
+  vec3 c = vec3(0.82, 0.9, 1.0) * thick * light * 0.2;
+  if (max(c.r, max(c.g, c.b)) < 0.002) discard;
+  // Additive blending multiplies by alpha, so alpha stays 1: an alpha of the colour's own size
+  // would square it, and a faint veil would vanish.
+  gl_FragColor = vec4(c, 1.0);
   ${FRAG_TAIL}
 }`;
 
@@ -612,7 +691,176 @@ function alongRoute(T: typeof THREE, route: [number, number][]): THREE.Vector3[]
 }
 
 /** Params that add a layer: left out of the seed, so adding one does not move a record's view. */
-const LAYERS = ["reefs", "desal", "ships", "heat", "veil", "sites"];
+const LAYERS = ["reefs", "desal", "ships", "heat", "veil", "sites", "act"];
+
+const ACTS = [
+  "none",
+  "offload",
+  "shares",
+  "traffic",
+  "storm",
+  "corridors",
+  "spine",
+  "capital",
+  "fields",
+] as const;
+/** Shares: a seat in each of thirty countries that use the most energy (longitude, latitude); each
+ * country's share is drawn over the land nearer its seat than any other. */
+const SEATS: [number, number][] = [
+  [104, 35], // China
+  [-98, 39], // United States
+  [79, 22], // India
+  [45, 55], // Russia
+  [138, 36], // Japan
+  [10, 51], // Germany
+  [-79, 45], // Canada
+  [-50, -12], // Brazil
+  [53, 32], // Iran
+  [128, 36.5], // South Korea
+  [45, 24], // Saudi Arabia
+  [113, -2], // Indonesia
+  [-102, 23], // Mexico
+  [2, 47], // France
+  [-2, 53], // United Kingdom
+  [134, -25], // Australia
+  [35, 39], // Turkey
+  [12, 43], // Italy
+  [25, -29], // South Africa
+  [8, 9], // Nigeria
+  [30, 27], // Egypt
+  [70, 30], // Pakistan
+  [101, 15], // Thailand
+  [-64, -34], // Argentina
+  [-4, 40], // Spain
+  [19, 52], // Poland
+  [106, 16], // Vietnam
+  [31, 49], // Ukraine
+  [67, 48], // Kazakhstan
+  [102, 4], // Malaysia
+];
+/** Corridors: the paths of large wildlife corridors and the reserves along them. */
+const CORRIDORS: [number, number][][] = [
+  // Yellowstone to Yukon.
+  [
+    [-110.5, 44.6],
+    [-114, 48.7],
+    [-117, 51.5],
+    [-123, 56],
+    [-130, 61],
+    [-135, 64],
+  ],
+  // The Appalachian ranges.
+  [
+    [-84, 34.5],
+    [-81.5, 36],
+    [-79.5, 38],
+    [-77, 40.5],
+    [-74.5, 42],
+    [-71.5, 44],
+    [-69, 46],
+  ],
+  // The Mississippi flyway.
+  [
+    [-95, 47],
+    [-93, 44.5],
+    [-91, 42],
+    [-90.5, 39],
+    [-89.5, 36],
+    [-91, 33],
+    [-90, 30],
+  ],
+  // The Mesoamerican Biological Corridor.
+  [
+    [-92, 17],
+    [-89, 16.5],
+    [-87, 14.5],
+    [-85, 12],
+    [-84, 10],
+    [-80, 8.5],
+    [-78, 8],
+  ],
+  // The Andes from Vilcabamba to Amboro.
+  [
+    [-73, -13],
+    [-70, -14],
+    [-68, -15.5],
+    [-65, -17],
+    [-63.5, -17.5],
+  ],
+  // The Atlantic Forest's Serra do Mar.
+  [
+    [-40, -15],
+    [-41, -20],
+    [-44, -23],
+    [-47, -24.5],
+    [-49, -26.5],
+  ],
+  // The Great Green Wall across the Sahel.
+  [
+    [-16, 15],
+    [-8, 15],
+    [0, 14],
+    [8, 14],
+    [16, 14],
+    [24, 14],
+    [33, 14],
+    [38, 13],
+  ],
+  // Kavango-Zambezi.
+  [
+    [19, -18],
+    [22, -18],
+    [24, -17.8],
+    [25.8, -17.9],
+    [27, -18.5],
+  ],
+  // The European Green Belt, along the old Iron Curtain.
+  [
+    [29, 69],
+    [30, 65],
+    [28, 61],
+    [24, 56],
+    [14, 54],
+    [11, 51],
+    [13, 49],
+    [16, 48],
+    [18, 46],
+    [22, 44],
+    [26, 42],
+  ],
+  // The Terai Arc.
+  [
+    [78, 30],
+    [80, 29],
+    [83, 27.6],
+    [85, 27.4],
+    [88, 26.6],
+  ],
+  // The Great Eastern Ranges.
+  [
+    [146, -38],
+    [149, -35.5],
+    [151, -32],
+    [152, -29],
+    [153, -26],
+  ],
+  // The Heart of Borneo.
+  [
+    [113, 1],
+    [115, 1.5],
+    [116.5, 3],
+  ],
+];
+/** Capital: finance centres (longitude, latitude). */
+const FINANCE: [number, number][] = [
+  [-74, 40.7], // New York
+  [-0.1, 51.5], // London
+  [8.7, 50.1], // Frankfurt
+  [139.7, 35.7], // Tokyo
+  [121.5, 31.2], // Shanghai
+  [114.2, 22.3], // Hong Kong
+  [103.8, 1.35], // Singapore
+];
 
 const SITES = ["none", "archive", "dawn"] as const;
 /** The Arctic vault, on Svalbard, and the sites its copies go to: longitude, latitude. */
@@ -667,6 +915,7 @@ const globe: Kind = (ctx) => {
   const heat = share(ctx, "heat", 0);
   const veil = share(ctx, "veil", 0);
   const marked = choice(ctx, "sites", SITES, "none");
+  const act = choice(ctx, "act", ACTS, "none");
   const own = rng(recordSeed(ctx));
   const [lon0, lat0, sun0] = REGION[look];
   // Within a few degrees of the look's region, so the opening still shows what the look names.
@@ -717,15 +966,17 @@ const globe: Kind = (ctx) => {
     uDesal: { value: 0 },
     uFarms: { value: Array.from({ length: 20 }, () => new T.Vector4(0, 1, 0, 99)) },
   };
+  const fieldsU = { uFields: { value: 0 }, uYield: { value: 0 } };
   const overMat = new T.ShaderMaterial({
     vertexShader: OVERLAY_VERT,
     fragmentShader: OVERLAY_FRAG,
-    uniforms: overU,
+    uniforms: { ...overU, ...(act === "fields" ? fieldsU : {}) },
+    defines: act === "fields" ? { FIELDS: "" } : {},
     transparent: true,
     depthWrite: false,
   });
   const over = new T.Mesh(overGeo, overMat);
-  over.visible = green > 0 || ice > 0 || solar > 0 || reefs > 0 || desal > 0;
+  over.visible = green > 0 || ice > 0 || solar > 0 || reefs > 0 || desal > 0 || act === "fields";
   spin.add(over);
 
   // The grid: arcs between hubs, the nearest to the region first.
@@ -866,22 +1117,41 @@ const globe: Kind = (ctx) => {
   // The heat census: each city's heat as a glow, reaching out from the region, and a few flux
   // towers at each large city lit as the census reaches it.
   const heatGeo = new T.SphereGeometry(1.002, seg, seg / 2);
+  // Shares: each seat's turn, the nearest the region first.
+  const seatVecs = SEATS.map(([a, b]) => ll(T, a, b));
+  const seatRank = seatVecs
+    .map((v, i) => ({ i, d: v.angleTo(here) }))
+    .sort((x, y) => x.d - y.d)
+    .map((x) => x.i);
+  const seatAt = new Array<number>(SEATS.length).fill(0);
+  seatRank.forEach((i, k) => {
+    seatAt[i] = 0.08 + (0.84 * k) / (SEATS.length - 1);
+  });
+  const cool = { value: 0 };
   const heatU = {
     uNightMap: { value: map(ctx, "earth-night.jpg") },
     uSun: earth.uniforms.uSun,
     uHere: { value: ll(T, lon, lat) },
     uHeat: { value: 0 },
+    ...(act === "offload" ? { uCool: cool } : {}),
+    ...(act === "shares" ? { uSeats: { value: seatVecs }, uSeatAt: { value: seatAt } } : {}),
   };
   const heatMat = new T.ShaderMaterial({
     vertexShader: OVERLAY_VERT,
     fragmentShader: HEAT_FRAG,
     uniforms: heatU,
+    defines: {
+      ...(act === "offload" ? { COOL: "" } : {}),
+      ...(act === "shares" ? { SHARES: "" } : {}),
+    },
     transparent: true,
     depthWrite: false,
     blending: T.AdditiveBlending,
   });
   const heatMesh = new T.Mesh(heatGeo, heatMat);
-  heatMesh.visible = heat > 0;
+  // Shares are drawn on the heat layer, so it shows whatever the heat share.
+  const heatShown = heat > 0 || act === "shares";
+  heatMesh.visible = heatShown;
   spin.add(heatMesh);
 
   // The veil, released over the region first.
@@ -926,7 +1196,8 @@ const globe: Kind = (ctx) => {
     gain: 1.8,
     twinkle: 0.5,
   });
-  towers.points.visible = heat > 0;
+  // The census's flux towers belong to the census, not to a share's turn.
+  towers.points.visible = heat > 0 && act !== "shares";
   spin.add(towers.points);
 
   // New lights where villages join the grid, shown only on the night side.
@@ -1024,14 +1295,16 @@ const globe: Kind = (ctx) => {
   ringGroup.add(ringLine.mesh, ringTethers.mesh, factories.points);
 
   // Aurora round the magnetic pole, when the story looks at the poles.
+  // A storm lights both ovals whatever the look.
   let aurora:
     | {
         geo: { dispose(): void };
         mat: { dispose(): void };
         u: { uTime: { value: number }; uOn: { value: number } };
+        ovals: THREE.Mesh[];
       }
     | undefined;
-  if (look === "poles") {
+  if (look === "poles" || act === "storm") {
     const geo = new T.CylinderGeometry(0.36, 0.4, 0.09, 160, 1, true);
     const u = { uTime: { value: 0 }, uOn: { value: 1 } };
     const mat = new T.ShaderMaterial({
@@ -1050,7 +1323,17 @@ const globe: Kind = (ctx) => {
     mesh.position.y = 0.93;
     holder.add(mesh);
     spin.add(holder);
-    aurora = { geo, mat, u };
+    aurora = { geo, mat, u, ovals: [mesh] };
+    if (act === "storm") {
+      // The southern oval, round the south geomagnetic pole.
+      const southern = new T.Mesh(geo, mat);
+      const holderS = new T.Group();
+      holderS.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), ll(T, 107, -80));
+      southern.position.y = 0.93;
+      holderS.add(southern);
+      spin.add(holderS);
+      aurora.ovals.push(southern);
+    }
   }
 
   // The first unit, marked: a ring in the record's colour on the region, fading as the change spreads.
@@ -1289,6 +1572,326 @@ const globe: Kind = (ctx) => {
     });
   }
 
+  // --- Acts --------------------------------------------------------------------------------------
+  const actClock = makeClock(ctx);
+  if (act !== "none")
+    siteParts.push({
+      update: (time, _px, p) => {
+        actClock.uBuilt.value = p;
+        actClock.uTime.value = time;
+      },
+      dispose: () => {},
+    });
+  /** Lights at points, each on from its start (below zero: from before the story), and later
+   * turning to another colour where asked. */
+  const actGlows = (
+    at: THREE.Vector3[],
+    born: number[],
+    colour: THREE.Color,
+    size: number,
+    o: { flare?: number; turnAt?: number[]; turnTo?: THREE.Color } = {},
+  ) => {
+    const g = makeGlows(ctx, actClock, {
+      position: new Float32Array(at.flatMap((v) => v.toArray())),
+      grow: new Float32Array(born.flatMap((b) => [b, 0.03])),
+      colour,
+      size,
+      min: 1.6,
+      max: 24,
+      twinkle: 0.2,
+      flare: o.flare ?? 0.9,
+      turn:
+        o.turnAt && o.turnTo
+          ? {
+              at: new Float32Array(o.turnAt.flatMap((t) => [t, 0.06])),
+              colour: o.turnTo,
+              flare: 0.3,
+            }
+          : undefined,
+    });
+    spin.add(g.points);
+    siteParts.push({ update: (_t, px) => g.update(px), dispose: () => g.dispose() });
+  };
+  type End = { a: THREE.Vector3; b: THREE.Vector3; at: number; len: number; lift: number };
+  /** Arcs over the sphere that draw themselves from each start, flash and carry pulses. */
+  const actLinks = (
+    ends: End[],
+    line: THREE.Color,
+    pulse: THREE.Color,
+    o: { pulses?: number; speed?: number; flash?: number } = {},
+  ) => {
+    const l = makeLinks(
+      ctx,
+      {
+        from: new Float32Array(ends.flatMap((e) => e.a.toArray())),
+        to: new Float32Array(ends.flatMap((e) => e.b.toArray())),
+        link: new Float32Array(ends.flatMap((e, i) => [e.lift, (i * 0.37) % 1, 1])),
+        born: new Float32Array(ends.flatMap((e) => [e.at, e.len])),
+        segments: ends.map((e) => Math.max(4, Math.min(40, Math.round(e.a.angleTo(e.b) * 60)))),
+      },
+      {
+        line,
+        pulse,
+        pulses: o.pulses ?? 0.5,
+        speed: o.speed ?? 0.4,
+        gain: 0.85,
+        flash: o.flash ?? 0.8,
+        sphere: true,
+      },
+    );
+    spin.add(l.lines);
+    siteParts.push({
+      update: (time, _px, p) => {
+        l.uniforms.uClock.value = p;
+        l.update(time);
+      },
+      dispose: () => l.dispose(),
+    });
+  };
+  /** Packets running along arcs from each start to the end of the story. */
+  const actFlow = (
+    ends: { a: THREE.Vector3; b: THREE.Vector3; lift: number; from: number }[],
+    colour: THREE.Color,
+    size: number,
+  ) => {
+    const f = makeFlow(
+      ctx,
+      {
+        from: new Float32Array(ends.flatMap((e) => e.a.toArray())),
+        to: new Float32Array(ends.flatMap((e) => e.b.toArray())),
+        flow: new Float32Array(ends.flatMap((e, i) => [e.lift, (i * 0.618) % 1, 1, size])),
+        window: new Float32Array(ends.flatMap((e) => [e.from, 9])),
+        colour: new Float32Array(ends.flatMap(() => colour.toArray())),
+      },
+      { rate: 0.12, sphere: true, min: 1.5, max: 8, fade: 0.03 },
+    );
+    spin.add(f.points);
+    siteParts.push({
+      update: (time, px, p) => {
+        f.uniforms.uClock.value = p;
+        f.update(time, px);
+      },
+      dispose: () => f.dispose(),
+    });
+  };
+  /** Lines along routes, each drawing itself from its start over `span` of the story. */
+  const actRibbons = (
+    lines: { points: THREE.Vector3[]; born: number }[],
+    colour: string,
+    pulse: string,
+    span: number,
+    width: number,
+  ) => {
+    const r = makeRibbons(ctx, lines, { colour, pulse, width, pulses: 2, speed: 0.25, base: 0.8 });
+    const draw = drawOn(T, r, lines, span);
+    spin.add(r.mesh);
+    siteParts.push({
+      update: (time, _px, p) => {
+        r.built.value = p;
+        draw(p);
+        r.update(time);
+      },
+      dispose: () => r.dispose(),
+    });
+  };
+  /** Places, nearest the region first. */
+  const byNear = (pts: [number, number][], r = 1.004) =>
+    pts.map(([a, b]) => ll(T, a, b, r)).sort((x, y) => x.angleTo(here) - y.angleTo(here));
+  /** A route's points, from its end nearer the region, and how near it comes. */
+  const routeFrom = (route: [number, number][]) => {
+    const pts = alongRoute(T, route);
+    const d0 = (pts[0] as THREE.Vector3).angleTo(here);
+    const d1 = (pts[pts.length - 1] as THREE.Vector3).angleTo(here);
+    if (d1 < d0) pts.reverse();
+    return { pts, near: Math.min(...pts.map((v) => v.angleTo(here))) };
+  };
+  if (act === "offload") {
+    // Heavy work leaves each city for the ring in orbit, the nearest cities first: the city's light
+    // dims, a line rises to the ring over the equator at its longitude, work flows up it, and a new
+    // light takes its place in orbit.
+    const cities = byNear(CITIES);
+    const leave = cities.map((_, i) => 0.22 + (0.62 * i) / Math.max(1, cities.length - 1));
+    const tops = cities.map((c) => new T.Vector3(c.x, 0, c.z).normalize().multiplyScalar(ringR));
+    const hot = lin(ctx, "#ffb27a", 1.8);
+    actGlows(
+      cities,
+      cities.map(() => -1),
+      hot,
+      0.02,
+      { turnAt: leave, turnTo: hot.clone().multiplyScalar(0.3) },
+    );
+    actLinks(
+      cities.map((c, i) => ({
+        a: c,
+        b: tops[i] as THREE.Vector3,
+        at: (leave[i] as number) - 0.05,
+        len: 0.05,
+        lift: 0.02,
+      })),
+      hot.clone().multiplyScalar(0.25),
+      white.clone().lerp(hot, 0.4).multiplyScalar(1.4),
+      { pulses: 0, flash: 1 },
+    );
+    actFlow(
+      cities.map((c, i) => ({
+        a: c,
+        b: tops[i] as THREE.Vector3,
+        lift: 0.02,
+        from: leave[i] as number,
+      })),
+      hot,
+      0.008,
+    );
+    actGlows(
+      tops,
+      leave.map((t) => t + 0.01),
+      white.clone().lerp(hot, 0.3).multiplyScalar(1.6),
+      0.01,
+      { flare: 1.2 },
+    );
+  } else if (act === "shares") {
+    // A light on each country's seat as its share is lit.
+    actGlows(
+      seatVecs.map((v) => v.clone().multiplyScalar(1.004)),
+      seatAt.map((t) => t - 0.01),
+      tint.clone().lerp(white, 0.3).multiplyScalar(1.6),
+      0.012,
+      { flare: 1.3 },
+    );
+  } else if (act === "traffic") {
+    // Each city's streets: roads out from its centre carrying moving light, the nearest city first.
+    const cities = byNear(CITIES);
+    const ends: End[] = [];
+    cities.forEach((c, i) => {
+      const at = 0.06 + (0.74 * i) / Math.max(1, cities.length - 1);
+      e1.set(0, 1, 0).cross(c).normalize();
+      e2.copy(c).cross(e1).normalize();
+      for (let k = 0; k < 8; k++) {
+        const a = (Math.PI * 2 * (k + 0.3 * own())) / 8;
+        const len = 0.008 + 0.01 * own();
+        const tip = c
+          .clone()
+          .addScaledVector(e1, Math.cos(a) * len)
+          .addScaledVector(e2, Math.sin(a) * len)
+          .normalize()
+          .multiplyScalar(1.004);
+        ends.push({ a: c, b: tip, at: at + 0.006 * k, len: 0.04, lift: 0 });
+      }
+    });
+    actLinks(ends, lin(ctx, "#9fd8ff", 0.5), lin(ctx, "#e8f6ff", 2), {
+      pulses: 1,
+      speed: 1.2,
+      flash: 0.6,
+    });
+  } else if (act === "storm") {
+    // The grid holds: each substation surges as the storm arrives, then settles to its own light.
+    const subs = byNear(HUBS, 1.004);
+    const surge = subs.map(() => 0.36 + 0.08 * own());
+    actGlows(subs, surge, lin(ctx, "#d8fbff", 2.4), 0.012, {
+      flare: 1.4,
+      turnAt: surge.map((t) => t + 0.1),
+      turnTo: tint.clone().lerp(white, 0.3).multiplyScalar(1.3),
+    });
+  } else if (act === "corridors") {
+    // Parcels round the region turn green one by one, each joining the nearest parcel lit before
+    // it; then reserves along the world's corridors light, the nearest first, and each corridor
+    // draws through its reserves.
+    const leaf = lin(ctx, "#7be08a", 1.6);
+    const parcels = Array.from({ length: 48 }, () =>
+      ll(T, lon + (own() - 0.5) * 16, lat + (own() - 0.5) * 9, 1.003),
+    ).sort((x, y) => x.angleTo(here) - y.angleTo(here));
+    const parcelAt = parcels.map((_, i) => 0.05 + (0.4 * i) / (parcels.length - 1));
+    actGlows(parcels, parcelAt, leaf, 0.008, { flare: 1 });
+    actLinks(
+      parcels.slice(1).map((v, k) => {
+        const i = k + 1;
+        let near = parcels[0] as THREE.Vector3;
+        for (const q of parcels.slice(0, i)) if (q.angleTo(v) < near.angleTo(v)) near = q;
+        return { a: near, b: v, at: (parcelAt[i] as number) + 0.01, len: 0.03, lift: 0.002 };
+      }),
+      leaf.clone().multiplyScalar(0.35),
+      leaf.clone().lerp(white, 0.4).multiplyScalar(1.3),
+      { pulses: 0.3, speed: 0.3 },
+    );
+    const routes = CORRIDORS.map(routeFrom).sort((x, y) => x.near - y.near);
+    const lines = routes.map((r, i) => ({
+      points: r.pts,
+      born: 0.32 + (0.58 * i) / Math.max(1, routes.length - 1),
+    }));
+    const reserves: THREE.Vector3[] = [];
+    const reserveAt: number[] = [];
+    lines.forEach((l) => {
+      l.points.forEach((v, k) => {
+        reserves.push(v);
+        reserveAt.push(l.born - 0.1 + (0.1 * k) / l.points.length);
+      });
+    });
+    actGlows(reserves, reserveAt, leaf.clone().multiplyScalar(0.9), 0.007, { flare: 1 });
+    actRibbons(lines, "#8fe39a", "#e6ffe9", 0.1, 1.8);
+  } else if (act === "spine") {
+    // One cold line along the sea floor, the route nearest the region, drawn slowly; then the rest
+    // in turn, a ring linking the continents. Each landing glows cold as its line arrives.
+    const routes = ROUTES.map(routeFrom).sort((x, y) => x.near - y.near);
+    const first = [{ points: (routes[0] as (typeof routes)[number]).pts, born: 0.08 }];
+    const rest = routes.slice(1).map((r, i) => ({
+      points: r.pts,
+      born: 0.45 + (0.42 * i) / Math.max(1, routes.length - 2),
+    }));
+    actRibbons(first, "#cdeeff", "#ffffff", 0.3, 2);
+    actRibbons(rest, "#bfe8ff", "#ffffff", 0.1, 1.6);
+    const landings: THREE.Vector3[] = [];
+    const landAt: number[] = [];
+    for (const [l, span] of [
+      ...first.map((l) => [l, 0.3] as const),
+      ...rest.map((l) => [l, 0.1] as const),
+    ]) {
+      landings.push(l.points[0] as THREE.Vector3, l.points[l.points.length - 1] as THREE.Vector3);
+      landAt.push(l.born, l.born + span);
+    }
+    actGlows(landings, landAt, lin(ctx, "#d6f2ff", 1.8), 0.01, { flare: 1.2 });
+  } else if (act === "capital") {
+    // Money from the three nearest finance centres reaches each sunny desert ahead of its panels,
+    // the desert nearest the region first; the flow to each thickens as capital gets cheaper.
+    const deserts = byNear(HUBS.slice(0, 6), 1.003);
+    const banks = FINANCE.map(([a, b]) => ll(T, a, b, 1.003));
+    const arrive = deserts.map((_, i) => 0.1 + (0.6 * i) / Math.max(1, deserts.length - 1));
+    const ends: End[] = [];
+    const flows: { a: THREE.Vector3; b: THREE.Vector3; lift: number; from: number }[] = [];
+    deserts.forEach((d, i) => {
+      const from = [...banks].sort((x, y) => x.angleTo(d) - y.angleTo(d)).slice(0, 3);
+      from.forEach((b, j) => {
+        const lift = 0.05 + 0.18 * b.distanceTo(d);
+        const t = arrive[i] as number;
+        ends.push({ a: b, b: d, at: t - 0.07 + 0.02 * j, len: 0.07, lift });
+        for (let k = 0; k < 4; k++) flows.push({ a: b, b: d, lift, from: t + 0.08 * k });
+      });
+    });
+    const gold = lin(ctx, "#ffcf6b", 1.6);
+    actLinks(
+      ends,
+      gold.clone().multiplyScalar(0.3),
+      white.clone().lerp(gold, 0.5).multiplyScalar(1.4),
+      {
+        pulses: 0.3,
+        flash: 1,
+      },
+    );
+    actFlow(flows, gold.clone().multiplyScalar(1.3), 0.01);
+    actGlows(
+      deserts,
+      arrive.map((t) => t + 0.02),
+      gold,
+      0.016,
+      { flare: 1.3 },
+    );
+    actGlows(
+      banks,
+      banks.map(() => -1),
+      white.clone().lerp(gold, 0.5).multiplyScalar(1.4),
+      0.01,
+    );
+  }
+
   // --- The camera rides with the turning Earth --------------------------------------------------
   let spinAngle = 0;
   const bodyQ = new T.Quaternion();
@@ -1364,6 +1967,11 @@ const globe: Kind = (ctx) => {
       earth.uniforms.uLights.value = mix(Math.min(lights, 0.7), lights, ramp(p, 0, 0.8));
       overU.uTime.value = et;
       overU.uGreen.value = green * grow(p, 0.05);
+      if (act === "fields") {
+        // As much farmland given back as the green share, over the story's middle.
+        fieldsU.uFields.value = green * ramp(p, 0.12, 0.92);
+        fieldsU.uYield.value = ramp(p, 0.1, 0.9);
+      }
       overU.uIce.value = ice * grow(p, 0.08);
       gridR.built.value = grid * grow(p, 1.02 / links.length);
       if (grid > 0) drawGrid(gridR.built.value);
@@ -1391,10 +1999,12 @@ const globe: Kind = (ctx) => {
         veilU.uVeil.value = veil * grow(p, 0.05);
         veilU.uTime.value = et;
       }
-      if (heat > 0) {
-        heatU.uHeat.value = heat * grow(p, 0.14);
+      if (heatShown) {
+        // Shares light one after another at an even pace; the census grows from the region.
+        heatU.uHeat.value = act === "shares" ? mix(0.04, 1, p) : heat * grow(p, 0.14);
         towers.built.value = heatU.uHeat.value;
         towers.update(time, px);
+        cool.value = ramp(p, 0.25, 0.9);
       }
       newLights.built.value = ramp(lights, 0.7, 1) * ramp(p, 0.05, 1);
       newLights.update(time, px);
@@ -1407,7 +2017,16 @@ const globe: Kind = (ctx) => {
       factories.update(time, px);
       if (aurora) {
         aurora.u.uTime.value = time;
-        aurora.u.uOn.value = 0.6 + 0.4 * ramp(p, 0, 1);
+        if (act === "storm") {
+          // Quiet ovals, then the storm: they flare and spread toward the equator, and ease back.
+          const s = ramp(p, 0.3, 0.45) * (1 - 0.6 * ramp(p, 0.75, 1));
+          aurora.u.uOn.value = 0.45 + 1.5 * s;
+          const r = 1 + 0.75 * s;
+          for (const m of aurora.ovals) {
+            m.scale.set(r, 1, r);
+            m.position.y = Math.sqrt(Math.max(0, 1 - (0.38 * r) ** 2)) * 1.005;
+          }
+        } else aurora.u.uOn.value = 0.6 + 0.4 * ramp(p, 0, 1);
       }
       mark.on.value = 1 - ramp(p, 0.15, 0.55);
       mark.update(time);

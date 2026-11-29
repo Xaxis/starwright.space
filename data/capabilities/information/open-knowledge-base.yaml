@@ -51,4 +51,4 @@ inventions: [replication-ledger]
 scene:
   kind: network
   focus: Recipes as nodes, each linked to the recipes it needs, brightening as builders confirm them.
-  params: { shape: flat, nodes: 1500, clusters: 30, links: 0.45, pulses: 0.5, layout: tree }
+  params: { shape: flat, nodes: 1500, clusters: 30, links: 0.45, pulses: 0.5, layout: tree, motif: replicate }

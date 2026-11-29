@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: network
   focus: Millions of points of play across the globe, a few lighting up and linking to mentors.
-  params: { shape: globe, nodes: 5000, clusters: 40, links: 0.15, pulses: 0.6 }
+  params: { shape: globe, nodes: 5000, clusters: 40, links: 0.15, pulses: 0.6, motif: mentor }

@@ -22,7 +22,20 @@
  *   all at once, each finished review flying to the centre. On the globe, beam: one beam from
  *   orbit lighting every receiver under it at once, the rest of the world after; relay: tanker
  *   bases on ocean islands and airliners on the routes between them, each met by a tanker that
- *   flies alongside it for a stretch.
+ *   flies alongside it for a stretch; rail: cities joined by high-speed lines laid on the ground,
+ *   lines in service or being built, with trains running fast both ways; dividend: the Moon beside
+ *   the Earth, royalties streaming from its mine into one fund, which pays out to every city and
+ *   everyone in it, all landing in step. On the system shape, delay: decisions flashing fast inside
+ *   each world and crossing slowly between them, each crossing as long as light takes. mentor: a
+ *   population there dim from the start, some lighting up as they are found, each linked to a
+ *   mentor as it lights (the links share sets how many are found). On the tree layout, pipeline:
+ *   stages lighting in turn, candidates ranked by brightness, one path carried through to the
+ *   result. replicate: nodes brightening a step each time someone elsewhere confirms them, a line
+ *   flashing in from that someone. tasks: people and tasks as two kinds of node, each person
+ *   linked to a task, each task glowing once its work is checked. recycle: scrap coming in from
+ *   each city's people to its hub and on toward the first cities, the refineries, while new goods
+ *   go back out. ages: people coloured by age, more of them old as the story runs, each older
+ *   person linked to a young one they care for and to the work they still do.
  * - layout, how the nodes stand. web (the default): clusters. On the flat shape: hub (one centre,
  *   the rest round it), rings (two circles of seats, the second for people not yet born), tree (a
  *   branching graph from one root, level by level) and grid (a board of nodes); rings, tree and
@@ -68,6 +81,15 @@ const MOTIFS = [
   "clocks",
   "beam",
   "relay",
+  "delay",
+  "mentor",
+  "pipeline",
+  "replicate",
+  "tasks",
+  "rail",
+  "dividend",
+  "recycle",
+  "ages",
 ] as const;
 const LAYOUTS = ["web", "hub", "rings", "tree", "grid", "orbits", "swarm"] as const;
 type Layout = (typeof LAYOUTS)[number];
@@ -154,6 +176,127 @@ const OCEAN_BASES: [number, number][] = [
   [55.3, 25.3],
   [-46.6, -23.5],
   [28.0, -26.2],
+];
+
+/**
+ * Ages: the share of people aged 65 or over at the story's start. Both ends are entries in
+ * demographic-change's `exists`: this one is the UN's World Population Prospects 2022 Summary of
+ * Results ("The share of the global population aged 65 years or above is projected to rise from 10
+ * per cent in 2022 to 16 per cent in 2050").
+ */
+const OLD_START = 0.1;
+/**
+ * Ages: the share at the story's end, from the same record's World Population Prospects 2024
+ * entry: 2.2 billion people aged 65 or over by the late 2070s, of a population peaking at about
+ * 10.3 billion.
+ */
+const OLD_END = 2.2 / 10.3;
+
+/**
+ * Cities on high-speed lines, longitude and latitude: lines whose trains run at 200 km/h or more
+ * for most of the way between the two cities drawn, in service or under construction.
+ */
+const RAIL_CITIES: Record<string, [number, number]> = {
+  London: [-0.13, 51.51],
+  Paris: [2.35, 48.86],
+  Brussels: [4.35, 50.85],
+  Amsterdam: [4.9, 52.37],
+  Cologne: [6.96, 50.94],
+  Frankfurt: [8.68, 50.11],
+  Munich: [11.58, 48.14],
+  Berlin: [13.4, 52.52],
+  Hamburg: [9.99, 53.55],
+  Copenhagen: [12.57, 55.68],
+  Lyon: [4.84, 45.76],
+  Marseille: [5.37, 43.3],
+  Barcelona: [2.17, 41.39],
+  Madrid: [-3.7, 40.42],
+  Seville: [-5.98, 37.39],
+  Turin: [7.69, 45.07],
+  Milan: [9.19, 45.46],
+  Rome: [12.5, 41.9],
+  Naples: [14.27, 40.85],
+  Istanbul: [28.98, 41.01],
+  Ankara: [32.85, 39.93],
+  Tangier: [-5.83, 35.76],
+  Casablanca: [-7.59, 33.57],
+  Mecca: [39.83, 21.42],
+  Jeddah: [39.19, 21.49],
+  Medina: [39.61, 24.47],
+  Mumbai: [72.88, 19.08],
+  Ahmedabad: [72.57, 23.02],
+  Harbin: [126.53, 45.8],
+  Shenyang: [123.43, 41.8],
+  Beijing: [116.4, 39.9],
+  Tianjin: [117.2, 39.13],
+  Jinan: [117.0, 36.65],
+  Nanjing: [118.8, 32.06],
+  Shanghai: [121.47, 31.23],
+  Hangzhou: [120.16, 30.27],
+  Zhengzhou: [113.63, 34.75],
+  Wuhan: [114.3, 30.59],
+  Changsha: [112.94, 28.23],
+  Guangzhou: [113.26, 23.13],
+  Shenzhen: [114.06, 22.54],
+  "Xi'an": [108.94, 34.34],
+  Chengdu: [104.07, 30.57],
+  Chongqing: [106.55, 29.56],
+  Guiyang: [106.63, 26.65],
+  Kunming: [102.83, 24.88],
+  Seoul: [126.98, 37.57],
+  Busan: [129.08, 35.18],
+  Sendai: [140.87, 38.27],
+  Tokyo: [139.69, 35.69],
+  Nagoya: [136.91, 35.18],
+  Osaka: [135.5, 34.69],
+  Hiroshima: [132.46, 34.39],
+  Fukuoka: [130.4, 33.59],
+};
+
+/**
+ * The high-speed lines between them, each a run of cities in order along it, with the year each
+ * stretch opened. Two are being built: Hamburg to Copenhagen (the Fehmarn Belt tunnel and its
+ * German approach, rail no earlier than 2031) and Mumbai to Ahmedabad (its first stretch targeted
+ * for 2027).
+ */
+const RAIL_LINES: string[][] = [
+  // HS1 (2007), the Channel Tunnel (1994), LGV Nord (1993), and LGV Sud-Est (1981), Rhone-Alpes
+  // (1994) and Mediterranee (2001).
+  ["London", "Paris", "Lyon", "Marseille"],
+  // Madrid to Seville (1992) and to Barcelona (2008).
+  ["Barcelona", "Madrid", "Seville"],
+  // LGV Nord, Belgium's HSL 1 (1997) and HSL 4 with the Dutch HSL-Zuid (2009).
+  ["Paris", "Brussels", "Amsterdam"],
+  // HSL 2 (2002) and HSL 3 (2009) to Aachen, and Cologne to Frankfurt (2002).
+  ["Brussels", "Cologne", "Frankfurt"],
+  // Munich to Berlin by Nuremberg, Erfurt and Leipzig (2017), Berlin to Hamburg at 230 km/h (2004),
+  // and the Fehmarn Belt link to Copenhagen, under construction.
+  ["Munich", "Berlin", "Hamburg", "Copenhagen"],
+  // Turin to Milan (2009), Milan to Rome by Bologna and Florence (2009), Rome to Naples (2009).
+  ["Turin", "Milan", "Rome", "Naples"],
+  // Ankara to Istanbul (2014).
+  ["Istanbul", "Ankara"],
+  // Al Boraq: the new line to Kenitra and the upgraded line on to Casablanca (2018).
+  ["Tangier", "Casablanca"],
+  // The Haramain line (2018).
+  ["Mecca", "Jeddah", "Medina"],
+  // The Mumbai to Ahmedabad line, under construction.
+  ["Mumbai", "Ahmedabad"],
+  // Harbin to Shenyang (2012), Shenyang to Beijing (2021), Beijing to Shanghai by Tianjin, Jinan
+  // and Nanjing (2011), Shanghai to Hangzhou (2010).
+  ["Harbin", "Shenyang", "Beijing", "Tianjin", "Jinan", "Nanjing", "Shanghai", "Hangzhou"],
+  // Shanghai to Kunming: Hangzhou to Changsha (2014), Changsha to Kunming by Guiyang (2016).
+  ["Hangzhou", "Changsha", "Guiyang", "Kunming"],
+  // Beijing to Guangzhou (Wuhan to Guangzhou 2009, the rest 2012) and on to Shenzhen (2011).
+  ["Beijing", "Zhengzhou", "Wuhan", "Changsha", "Guangzhou", "Shenzhen"],
+  // Zhengzhou to Xi'an (2010), Xi'an to Chengdu (2017), Chengdu to Chongqing (2015).
+  ["Zhengzhou", "Xi'an", "Chengdu", "Chongqing"],
+  // Nanjing to Hefei (2008) and Hefei to Wuhan (2009).
+  ["Nanjing", "Wuhan"],
+  // The KTX line (2004, its second phase on to Busan 2010).
+  ["Seoul", "Busan"],
+  // The Tohoku (1982), Tokaido (1964) and Sanyo (1972 to 1975) Shinkansen.
+  ["Sendai", "Tokyo", "Nagoya", "Osaka", "Hiroshima", "Fukuoka"],
 ];
 
 /**
@@ -286,16 +429,24 @@ const network: Kind = (ctx) => {
   const shape: Shape = (["globe", "flat", "system"] as const).includes(ctx.params.shape as Shape)
     ? (ctx.params.shape as Shape)
     : "globe";
-  // Beam and relay fly over the globe's sphere and clock faces lie in the flat map's plane, so
-  // on any other shape those records fall back to the plain web.
-  const parsed = choice(ctx, "motif", MOTIFS, "data");
-  const motif =
-    ((parsed === "beam" || parsed === "relay") && shape !== "globe") ||
-    (parsed === "clocks" && shape !== "flat")
-      ? "data"
-      : parsed;
   const asked = choice(ctx, "layout", LAYOUTS, "web");
   const layout: Layout = FITS[shape].includes(asked) ? asked : "web";
+  // Beam, relay, rail and dividend are drawn on the globe's sphere, clock faces lie in the flat
+  // map's plane, a delay is the light-time between worlds and a pipeline runs through the tree's
+  // stages, so elsewhere those records fall back to the plain web.
+  const parsed = choice(ctx, "motif", MOTIFS, "data");
+  const motif =
+    ((parsed === "beam" || parsed === "relay" || parsed === "rail" || parsed === "dividend") &&
+      shape !== "globe") ||
+    (parsed === "clocks" && shape !== "flat") ||
+    (parsed === "delay" && shape !== "system") ||
+    (parsed === "pipeline" && layout !== "tree")
+      ? "data"
+      : parsed;
+  /** Results and pipeline both judge each node, pass or not. */
+  const judged = motif === "results" || motif === "pipeline";
+  /** Money and the dividend pay out from hubs, every payment landing in step. */
+  const paid = motif === "money" || motif === "dividend";
   const neo = layout === "orbits" && shape === "system";
   const beam = motif === "beam";
   /** Beam: the angular radius of the ground the first beam lights. */
@@ -371,10 +522,28 @@ const network: Kind = (ctx) => {
   const ringB = new T.Vector3(0.62, 0, 0);
   /** Tree: each cluster's parent (-1 for the root). */
   const parentOf: number[] = [];
+  /** Rail: the city each cluster stands on. */
+  const railNames: string[] = [];
   /** Swarm: the ring's radius and the angle the command starts from. */
   const swarmR = auScene(0.3);
   let swarm0 = 0;
-  if (shape === "globe") {
+  if (shape === "globe" && motif === "rail") {
+    // Rail joins neighbours, so the clusters are the cities nearest the record's own, lit outward
+    // from it, each a compact city rather than a spread region.
+    const names = Object.keys(RAIL_CITIES);
+    const at = (s: string) => {
+      const [lon, lat] = RAIL_CITIES[s] as [number, number];
+      return ll(lon, lat);
+    };
+    const v0 = at(names[seed % names.length] as string);
+    const near = names.sort((a, b) => at(a).angleTo(v0) - at(b).angleTo(v0));
+    for (let c = 0; c < C; c++) {
+      const name = near[c % near.length] as string;
+      railNames.push(name);
+      centres.push(at(name));
+      spreads.push(0.4 * (0.025 + 0.06 * Math.sqrt((sizes[c] as number) / Math.max(...sizes))));
+    }
+  } else if (shape === "globe") {
     // Start from the record's own city, spread the clusters over the world (each next city the
     // farthest from those chosen), then light them in order of distance from the first, so the web
     // spreads outward from it.
@@ -585,6 +754,10 @@ const network: Kind = (ctx) => {
   const nodeScale = new Float32Array(n).fill(1);
   /** Care: the carers (the rest are the people they care for). */
   const carer = new Uint8Array(n);
+  /** Ages: when each older person is old (their birth, if old from the start), or -1. */
+  const oldAt = new Float32Array(n).fill(-1);
+  /** Ages: the young the older people care for. */
+  const young = new Uint8Array(n);
   const tmp = new T.Vector3();
   const e1 = new T.Vector3();
   const e2 = new T.Vector3();
@@ -738,18 +911,30 @@ const network: Kind = (ctx) => {
       }
     }
   }
-  if (motif === "care") {
-    // Each cluster's hub cares for its people, with about one carer for every three others.
+  if (motif === "care" || motif === "tasks") {
+    // Each cluster's hub cares for its people, with about one carer for every three others; tasks
+    // stand in the carers' places.
     for (let i = 0; i < n; i++) carer[i] = first[owner[i] as number] === i || own() < 0.28 ? 1 : 0;
   }
-  // An alert or an upgrade needs the web standing before it starts. Squeezing the whole build
-  // into the first stretch evenly would light the first cluster, under the close camera, several
-  // times faster than the web usually builds: a cut. So it opens at the usual pace and slows,
-  // standing by 0.42.
-  if (motif === "alert" || motif === "upgrade") {
-    const settle = (b: number) => 0.02 + (0.4 * (1 - Math.exp(-b / 0.4))) / (1 - Math.exp(-2.5));
-    for (let i = 0; i < n; i++) born[i] = settle(born[i] as number);
-    for (let c = 0; c < C; c++) tStart[c] = settle(tStart[c] as number);
+  // An alert or an upgrade happens to a web already standing and quiet, so it is lit from before
+  // the story starts (a start below zero, which does not flare), in the order it would have built.
+  // Building the whole web in the story's first stretch instead changed a third of the frame at
+  // every step while the camera pulled back.
+  if (motif === "alert" || motif === "upgrade" || motif === "mentor") {
+    for (let i = 0; i < n; i++) born[i] = -0.3 + 0.2 * (born[i] as number);
+    for (let c = 0; c < C; c++) tStart[c] = -0.3 + 0.2 * (tStart[c] as number);
+  }
+  /** Mentor: when each node is found, or -1 (mentors and those never found). */
+  const foundAt = new Float32Array(n).fill(-1);
+  if (motif === "mentor") {
+    // Each cluster's hub and a few more mentor; of the rest, the links share sets how many are
+    // found, at any point of the story, the first cluster's sooner so the close view sees some.
+    const found = Math.min(0.5, Math.max(0.05, 0.8 * linkShare));
+    for (let i = 0; i < n; i++) {
+      const c = owner[i] as number;
+      if (first[c] === i || own() < 0.03) carer[i] = 1;
+      else if (own() < found) foundAt[i] = 0.06 + 0.84 * (c === 0 ? own() * 0.5 : own());
+    }
   }
   // Unlock: the first lock opens a moment into the story, and its cluster follows it.
   if (motif === "unlock")
@@ -766,6 +951,52 @@ const network: Kind = (ctx) => {
       (pos[a * 3 + 1] as number) - (pos[b * 3 + 1] as number),
       (pos[a * 3 + 2] as number) - (pos[b * 3 + 2] as number),
     );
+
+  // The Sun and the far view stay fixed; at the start the globe is turned so the first cluster
+  // faces the camera.
+  const sunAt = new T.Vector3(-0.62, 0.18, -0.76).multiplyScalar(2e4);
+  const camDir = new T.Vector3(0.38, 0.34, 0.86).normalize();
+  let spinStart = 0;
+  if (shape === "globe") {
+    const tilt = new T.Quaternion().setFromAxisAngle(
+      new T.Vector3(0, 0, 1),
+      (23.44 * Math.PI) / 180,
+    );
+    const c0v = centres[0] as THREE.Vector3;
+    let best = -2;
+    for (let a = 0; a < Math.PI * 2; a += 0.01) {
+      const w = c0v
+        .clone()
+        .applyAxisAngle(new T.Vector3(0, 1, 0), a)
+        .applyQuaternion(tilt);
+      const d = w.dot(camDir);
+      if (d > best) {
+        best = d;
+        spinStart = a;
+      }
+    }
+  }
+  /** Dividend: the Moon's centre and its mine, in the web's frame (the globe holds still). */
+  const moonAt = new T.Vector3();
+  const mine = new T.Vector3();
+  const MOON_R = 1737.4 / 6371;
+  if (motif === "dividend") {
+    // Beside the Earth in the far view, up and to the right and a little behind it: far closer
+    // than the real Moon, sixty Earth radii out, but at its true size.
+    const fwd = camDir.clone().negate();
+    const right = new T.Vector3().crossVectors(fwd, new T.Vector3(0, 1, 0)).normalize();
+    const up = new T.Vector3().crossVectors(right, fwd);
+    const frame = new T.Quaternion()
+      .setFromAxisAngle(new T.Vector3(0, 0, 1), (23.44 * Math.PI) / 180)
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), spinStart));
+    moonAt
+      .copy(camDir)
+      .multiplyScalar(-2)
+      .addScaledVector(right, 1.9)
+      .addScaledVector(up, 1.25)
+      .applyQuaternion(frame.invert());
+    mine.copy(moonAt).multiplyScalar(1 - (MOON_R * 1.02) / moonAt.length());
+  }
 
   if (beam) {
     // Every receiver under the beam lights within moments of it, outward from its middle; the rest
@@ -786,7 +1017,58 @@ const network: Kind = (ctx) => {
   type L = { a: number; b: number; w: number; lead?: boolean; stream?: boolean };
   const local: L[] = [];
   const trunk: L[] = [];
-  if (layout === "grid") {
+  if (motif === "ages") {
+    // OLD_START of people are old when they light, and more grow old through the story until
+    // OLD_END are. Each older person links to the nearest young one they care for and to their
+    // workplace, the hub; there is no other web.
+    for (let i = 0; i < n; i++) {
+      if (first[owner[i] as number] === i) continue;
+      const x = own();
+      if (x < OLD_START) oldAt[i] = born[i] as number;
+      else if (x < OLD_END)
+        oldAt[i] = Math.min(1, Math.max((born[i] as number) + 0.06, 0.25 + 0.65 * own()));
+    }
+    for (let i = 0; i < n; i++) {
+      if ((oldAt[i] as number) < 0) continue;
+      const c = owner[i] as number;
+      let kid = -1;
+      for (let k = Math.max(0, i - 300); k < Math.min(n, i + 300); k++) {
+        if (k === i || owner[k] !== c || first[c] === k || (oldAt[k] as number) >= 0) continue;
+        if (kid < 0 || dist(i, k) < dist(i, kid)) kid = k;
+      }
+      if (kid >= 0) {
+        young[kid] = 1;
+        local.push({ a: i, b: kid, w: 0.55 });
+      }
+      local.push({ a: i, b: first[c] as number, w: 0.4 });
+    }
+  } else if (motif === "mentor") {
+    // Each found node links to the nearest mentor in its cluster, and by the links share to the
+    // nearest node found before it.
+    for (let c = 0; c < C; c++) {
+      const f = first[c] as number;
+      const end = f + (sizes[c] as number);
+      const mentors: number[] = [];
+      const finds: number[] = [];
+      for (let i = f; i < end; i++) {
+        if (carer[i]) mentors.push(i);
+        else if ((foundAt[i] as number) >= 0) finds.push(i);
+      }
+      finds.sort((x, y) => (foundAt[x] as number) - (foundAt[y] as number));
+      const lit: number[] = [];
+      for (const i of finds) {
+        let m = f;
+        for (const q of mentors) if (dist(i, q) < dist(i, m)) m = q;
+        local.push({ a: m, b: i, w: 0.55 });
+        if (lit.length && own() < linkShare) {
+          let near = lit[0] as number;
+          for (const q of lit.slice(-200)) if (dist(i, q) < dist(i, near)) near = q;
+          local.push({ a: near, b: i, w: 0.4 });
+        }
+        lit.push(i);
+      }
+    }
+  } else if (layout === "grid") {
     // Along the lattice: each node to the neighbour one step nearer its region's centre, and by
     // the links share to a second neighbour, so the regions read as boards of wiring.
     for (let i = 0; i < n; i++) {
@@ -798,8 +1080,8 @@ const network: Kind = (ctx) => {
         .map((q) => (q >= 0 ? nodeInCell.get(q) : undefined))
         .filter((q): q is number => q !== undefined && q < i && owner[q] === c)
         .sort((a, b) => a - b);
-      if (motif === "care") {
-        // Care: each person to the nearest carer placed before them in the region.
+      if (motif === "care" || motif === "tasks") {
+        // Care: each person to the nearest carer placed before them in the region (tasks alike).
         let carerAt = first[c] as number;
         for (let k = Math.max(carerAt, i - 400); k < i; k++)
           if (carer[k] && dist(i, k) < dist(i, carerAt)) carerAt = k;
@@ -815,7 +1097,8 @@ const network: Kind = (ctx) => {
     for (let c = 0; c < C; c++) {
       // Objects on their own orbits are tracked, not linked.
       // Receivers under a beam need no links: the beam reaches each.
-      if ((neo && c === 0) || beam) continue;
+      // Rail is the lines between cities alone, with no web inside each.
+      if ((neo && c === 0) || beam || motif === "rail") continue;
       const f = first[c] as number;
       const size = sizes[c] as number;
       for (let j = 1; j < size; j++) {
@@ -827,8 +1110,8 @@ const network: Kind = (ctx) => {
         // Large clusters: look among a window of recent nodes, enough to find a near one.
         const from = Math.max(f, i - 400);
         for (let k = from; k < i; k++) {
-          // Care: everyone links to a carer.
-          if (motif === "care" && !carer[k]) continue;
+          // Care: everyone links to a carer (tasks: everyone to a task).
+          if ((motif === "care" || motif === "tasks") && !carer[k]) continue;
           const d = dist(i, k);
           if (d < bd) {
             sd = bd;
@@ -874,6 +1157,32 @@ const network: Kind = (ctx) => {
       if (q > 0 && q < c && parentOf[q] === parentOf[p] && own() < linkShare * 0.5)
         trunk.push({ a: hub(q), b: hub(c), w: 0.6 });
     }
+  } else if (motif === "rail") {
+    // The lines among the cities shown: each city is reached along a line from the nearest city lit
+    // before it; a city no line reaches from an earlier one starts a network of its own.
+    const index = new Map(railNames.map((s, c) => [s, c]));
+    const edges = new Set<string>();
+    for (const line of RAIL_LINES)
+      for (let j = 1; j < line.length; j++) {
+        const a = index.get(line[j - 1] as string);
+        const b = index.get(line[j] as string);
+        if (a !== undefined && b !== undefined) edges.add(`${Math.min(a, b)} ${Math.max(a, b)}`);
+      }
+    for (let c = 1; c < C; c++) {
+      const prior = Array.from({ length: c }, (_, k) => k)
+        .filter((k) => edges.has(`${k} ${c}`))
+        .sort(
+          (x, y) =>
+            (centres[x] as THREE.Vector3).distanceTo(centres[c] as THREE.Vector3) -
+            (centres[y] as THREE.Vector3).distanceTo(centres[c] as THREE.Vector3),
+        );
+      prior.forEach((k, e) => {
+        trunk.push({ a: hub(k), b: hub(c), w: e === 0 ? 1 : 0.8, lead: e === 0 });
+      });
+    }
+  } else if (motif === "dividend") {
+    // One fund pays every city directly.
+    for (let c = 1; c < C; c++) trunk.push({ a: hub(0), b: hub(c), w: 1, lead: true });
   } else {
     for (let c = 1; c < C; c++) {
       const near = Array.from({ length: c }, (_, k) => k).sort(
@@ -927,14 +1236,14 @@ const network: Kind = (ctx) => {
   const toward = (i: number) => (away[i] as number) / farthest;
   if (motif === "alert") {
     for (let i = 0; i < n; i++) {
-      alarmAt[i] = 0.44 + 0.2 * toward(i);
-      turnAt[i] = 0.64 + 0.3 * toward(i);
+      alarmAt[i] = 0.34 + 0.2 * toward(i);
+      turnAt[i] = 0.56 + 0.32 * toward(i);
     }
     for (let c = 0; c < C; c++) hubTurn[c] = turnAt[hub(c)] as number;
   } else if (motif === "upgrade") {
-    for (let i = 0; i < n; i++) turnAt[i] = 0.44 + 0.48 * toward(i) + own() * 0.03;
+    for (let i = 0; i < n; i++) turnAt[i] = 0.3 + 0.55 * toward(i) + own() * 0.03;
     for (let c = 0; c < C; c++) hubTurn[c] = turnAt[hub(c)] as number;
-  } else if (motif === "results") {
+  } else if (judged) {
     if (layout === "tree") {
       // One path passes, from the root to a leaf on the outermost level; every other branch fails.
       const leaves = Array.from({ length: C }, (_, c) => c).filter(
@@ -949,18 +1258,37 @@ const network: Kind = (ctx) => {
       for (let i = 0; i < n; i++) {
         const c = owner[i] as number;
         pass[i] = path.has(c) ? 1 : 0;
-        turnAt[i] = (born[i] as number) + 0.05 + 0.1 * own();
+        // Judged before the story ends, the latest nodes included.
+        turnAt[i] = Math.min(1, (born[i] as number) + 0.05 + 0.1 * own());
       }
       for (let c = 0; c < C; c++) hubTurn[c] = (tStart[c] as number) + 0.16;
     } else {
       for (let i = 0; i < n; i++) {
         pass[i] = own() < 0.32 ? 1 : 0;
-        turnAt[i] = (born[i] as number) + 0.04 + 0.16 * own();
+        turnAt[i] = Math.min(1, (born[i] as number) + 0.04 + 0.16 * own());
       }
       for (let c = 0; c < C; c++) hubTurn[c] = turnAt[hub(c)] as number;
     }
   } else if (motif === "unlock") {
     for (let c = 0; c < C; c++) hubTurn[c] = Math.max(0.1, (born[hub(c)] as number) - 0.01);
+  } else if (motif === "tasks") {
+    // A task is checked once the last of its people has joined it.
+    const last = new Float32Array(n).fill(-1);
+    for (const l of local)
+      if (carer[l.a] && !carer[l.b]) last[l.a] = Math.max(last[l.a] as number, born[l.b] as number);
+    for (let i = 0; i < n; i++)
+      if (carer[i])
+        turnAt[i] = Math.min(
+          0.95,
+          Math.max((born[i] as number) + 0.12, (last[i] as number) + 0.08),
+        );
+    for (let c = 0; c < C; c++) hubTurn[c] = turnAt[hub(c)] as number;
+  } else if (motif === "mentor") {
+    for (let i = 0; i < n; i++) turnAt[i] = foundAt[i] as number;
+  } else if (motif === "ages") {
+    // Those who grow old during the story turn; the old from the start are old when they light.
+    for (let i = 0; i < n; i++)
+      if ((oldAt[i] as number) > (born[i] as number)) turnAt[i] = oldAt[i] as number;
   } else if (motif === "clocks") {
     // Every review starts at once; each takes its own time.
     for (let c = 1; c < C; c++) tStart[c] = 0.1 + 0.02 * (c / Math.max(1, C - 1));
@@ -1013,17 +1341,25 @@ const network: Kind = (ctx) => {
       to.set(nodeAt(l.b).toArray(), k * 3);
       const d = dist(l.a, l.b);
       const lift =
-        shape === "globe"
-          ? (isTrunk ? 0.04 : 0.002) + d * (isTrunk ? 0.22 : 0.12)
-          : shape === "flat"
-            ? d * (isTrunk ? 0.32 : 0.18)
-            : l.stream
-              ? d * 0.04
-              : d * (isTrunk ? 0.16 : 0.25);
+        motif === "rail"
+          ? 0.002
+          : shape === "globe"
+            ? (isTrunk ? 0.04 : 0.002) + d * (isTrunk ? 0.22 : 0.12)
+            : shape === "flat"
+              ? d * (isTrunk ? 0.32 : 0.18)
+              : l.stream
+                ? d * 0.04
+                : d * (isTrunk ? 0.16 : 0.25);
       link.set([lift, rand(), l.w], k * 3);
       // A lead trunk sets out from the lit web and the new hub lights as it arrives; every other
       // link draws once both its ends are lit.
-      const draw = isTrunk ? 0.07 : 0.025;
+      // A delay's trunk draws at light's pace: its front crosses in a time that grows with its
+      // length, so the far worlds hear late.
+      const draw = isTrunk
+        ? motif === "delay"
+          ? Math.min(0.3, 0.04 + (0.12 * d) / auScene(1))
+          : 0.07
+        : 0.025;
       const start = l.lead
         ? Math.max((born[l.a] as number) + 0.01, (born[l.b] as number) - draw)
         : Math.max(born[l.a] as number, born[l.b] as number) + 0.004;
@@ -1034,6 +1370,16 @@ const network: Kind = (ctx) => {
   };
   const localSpec = build(local, false);
   const trunkSpec = build(trunk, true);
+  if (motif === "mentor")
+    // A mentor's link reaches the found node as it lights; a link to a peer follows just after.
+    local.forEach((l, k) => {
+      localSpec.born[k * 2] = (foundAt[l.b] as number) + (l.w < 0.5 ? 0.01 : -0.015);
+    });
+  if (motif === "ages")
+    // An older person's links appear as they grow old (or light, if old from the start).
+    local.forEach((l, k) => {
+      localSpec.born[k * 2] = Math.max(oldAt[l.a] as number, born[l.b] as number) + 0.004;
+    });
   /** The links in `keep` only, from a spec already built. */
   const subset = (spec: LinkSpec, keep: number[]): LinkSpec => ({
     from: new Float32Array(keep.flatMap((k) => [...spec.from.subarray(k * 3, k * 3 + 3)])),
@@ -1054,7 +1400,7 @@ const network: Kind = (ctx) => {
       const tb = turnAt[l.b] as number;
       if (motif === "alert" || motif === "upgrade")
         at = ta <= tb ? [ta, Math.max(0.02, tb - ta)] : [tb, -Math.max(0.02, ta - tb)];
-      else if (motif === "results") at = [tb, isTrunk ? 0.05 : 0.03];
+      else if (judged) at = [tb, isTrunk ? 0.05 : 0.03];
       else if (motif === "clocks" && isTrunk && l.lead) {
         const end = review[owner[l.b] as number]?.[1] ?? -1;
         at = [end, -0.05];
@@ -1077,20 +1423,26 @@ const network: Kind = (ctx) => {
       ? old
       : motif === "results"
         ? pending
-        : motif === "freight"
+        : motif === "freight" || motif === "recycle"
           ? accent.clone().lerp(tone("#8e939c"), 0.55)
-          : accent;
-  const pulseTint =
-    motif === "money"
-      ? gold
-      : motif === "care"
-        ? warm
-        : motif === "sensing"
-          ? cyan
-          : motif === "upgrade"
-            ? old
-            : white;
-  const quiet = motif === "freight" || motif === "ticks" || motif === "clocks" || motif === "relay";
+          : motif === "dividend"
+            ? accent.clone().lerp(gold, 0.6)
+            : accent;
+  const pulseTint = paid
+    ? gold
+    : motif === "care"
+      ? warm
+      : motif === "sensing"
+        ? cyan
+        : motif === "upgrade"
+          ? old
+          : white;
+  const quiet =
+    motif === "freight" ||
+    motif === "ticks" ||
+    motif === "clocks" ||
+    motif === "relay" ||
+    motif === "recycle";
   const linkSets: Links[] = [];
   const addLinks = (
     spec: LinkSpec,
@@ -1112,8 +1464,9 @@ const network: Kind = (ctx) => {
       makeLinks(ctx, s, {
         line,
         pulse,
-        pulses: quiet ? 0 : pulseShare,
-        speed: isTrunk ? (shape === "system" ? 0.12 : 0.3) : 0.5,
+        // A delay's crossings are its packets, at light's pace; inside a world, light is quick.
+        pulses: quiet || (motif === "delay" && isTrunk) ? 0 : pulseShare,
+        speed: isTrunk ? (shape === "system" ? 0.12 : 0.3) : motif === "delay" ? 2.2 : 0.5,
         gain: isTrunk ? 0.9 : 0.75,
         sphere: isTrunk ? sphere || shape === "system" : sphere,
         turn: at && turnTo ? { at, ...turnTo } : undefined,
@@ -1143,15 +1496,17 @@ const network: Kind = (ctx) => {
         sphere: sphere || shape === "system",
       }),
     );
-  } else if (motif === "results") {
-    // Passing links light up as their result comes in; failing ones fade.
+  } else if (judged) {
+    // Passing links light up as their result comes in; failing ones fade (a pipeline's, in its
+    // own colour, to a low rank).
     const bright = {
       line: accent.clone().multiplyScalar(0.7),
       pulse: accent.clone().lerp(white, 0.4).multiplyScalar(1.6),
     };
+    const faded = motif === "pipeline" ? accent : pending;
     const dim = {
-      line: pending.clone().multiplyScalar(0.12),
-      pulse: pending.clone().multiplyScalar(0.3),
+      line: faded.clone().multiplyScalar(motif === "pipeline" ? 0.1 : 0.12),
+      pulse: faded.clone().multiplyScalar(motif === "pipeline" ? 0.25 : 0.3),
     };
     for (const [spec, list, isTrunk] of [
       [localSpec, local, false],
@@ -1162,6 +1517,37 @@ const network: Kind = (ctx) => {
       addLinks(spec, list, isTrunk, bright, yes);
       addLinks(spec, list, isTrunk, dim, no);
     }
+  } else if (motif === "rail") {
+    // The lines are the subject, brighter than a web's; the trains are their traffic.
+    linkSets.push(
+      makeLinks(ctx, trunkSpec, {
+        line: accent.clone().lerp(white, 0.45).multiplyScalar(0.9),
+        pulse: white.clone(),
+        pulses: 0,
+        speed: 0.3,
+        gain: 1,
+        sphere,
+      }),
+    );
+  } else if (motif === "ages") {
+    // Care lines warm, work lines in the record's colour; the trunks join the workplaces.
+    for (const [keep, colour] of [
+      [local.flatMap((l, k) => (young[l.b] ? [k] : [])), warm],
+      [local.flatMap((l, k) => (young[l.b] ? [] : [k])), accent],
+    ] as const) {
+      if (keep.length === 0) continue;
+      linkSets.push(
+        makeLinks(ctx, subset(localSpec, keep), {
+          line: colour.clone().multiplyScalar(0.4),
+          pulse: colour.clone().lerp(white, 0.3).multiplyScalar(1.4),
+          pulses: 0,
+          speed: 0.5,
+          gain: 0.75,
+          sphere,
+        }),
+      );
+    }
+    addLinks(trunkSpec, trunk, true);
   } else {
     const turnTo =
       motif === "upgrade"
@@ -1183,6 +1569,29 @@ const network: Kind = (ctx) => {
     addLinks(localSpec, local, false, motif === "clocks" ? undefined : turnTo);
     addLinks(trunkSpec, trunk, true, turnTo);
   }
+
+  if (motif === "dividend")
+    // The royalties' route, from the Moon's mine down to the fund, there from the start.
+    linkSets.push(
+      makeLinks(
+        ctx,
+        {
+          from: new Float32Array(mine.toArray()),
+          to: new Float32Array(nodeAt(hub(0)).toArray()),
+          link: new Float32Array([0.25, 0.5, 1]),
+          born: new Float32Array([-0.3, 0.05]),
+          segments: [48],
+        },
+        {
+          line: gold.clone().multiplyScalar(0.5),
+          pulse: gold.clone(),
+          pulses: 0,
+          speed: 0.3,
+          gain: 1,
+          sphere,
+        },
+      ),
+    );
 
   // Packets: bright points riding the trunks (and some local links), both ways.
   const flowRate = motif === "ticks" ? 0.2 : shape === "system" ? 0.06 : 0.16;
@@ -1231,15 +1640,105 @@ const network: Kind = (ctx) => {
     const ready = (spec: LinkSpec, k: number) =>
       (spec.born[k * 2] as number) + (spec.born[k * 2 + 1] as number);
     const perTrunk = 1 + Math.round(pulseShare * 4);
-    if (motif === "money") {
-      // Paid out from the hub, every payment crossing in step, so each lands with the rest.
+    if (paid) {
+      // Paid out from the hub, every payment crossing in step, so each lands with the rest (a
+      // dividend reaches more of the people).
       const c = gold.clone().multiplyScalar(2.2);
       trunk.forEach((_, k) => {
         push(trunkSpec, k, false, c, inStep, 1, scale * 1.4, ready(trunkSpec, k));
       });
       local.forEach((_, k) => {
-        if (own() < pulseShare * 0.5)
+        if (own() < pulseShare * (motif === "dividend" ? 0.8 : 0.5))
           push(localSpec, k, false, c, inStep, 1, scale * 1.2, ready(localSpec, k));
+      });
+      if (motif === "dividend") {
+        // Royalties stream down from the Moon's mine into the fund all story long.
+        const r = gold.clone().lerp(white, 0.2).multiplyScalar(2.4);
+        const f = nodeAt(hub(0)).toArray();
+        for (let j = 0; j < 8; j++)
+          pushAt(mine.toArray(), f, 0.25, r, j / 8, 0.5, scale * 1.4, -1, 9);
+      }
+    } else if (motif === "rail") {
+      // Trains both ways on every line, a bright head and two cars, all at one ground speed, so a
+      // long line takes longer to cross.
+      const head = tone("#eef8ff", 2.6);
+      const car = accent.clone().lerp(white, 0.6).multiplyScalar(1.6);
+      const per = 1 + Math.round(pulseShare * 2);
+      trunk.forEach((l, k) => {
+        const d = Math.max(0.02, dist(l.a, l.b));
+        const speed = Math.min(4, 0.25 / d);
+        const gap = Math.min(0.05, 0.004 / d);
+        for (let j = 0; j < per * 2; j++) {
+          const ph = own();
+          for (let q = 0; q < 3; q++)
+            push(
+              trunkSpec,
+              k,
+              j % 2 === 1,
+              q === 0 ? head : car,
+              (ph - q * gap + 1) % 1,
+              speed,
+              scale * (q === 0 ? 1.1 : 0.8),
+              ready(trunkSpec, k),
+            );
+        }
+      });
+    } else if (motif === "recycle") {
+      // Scrap comes in from the people to their city and on along the trunks toward the first
+      // cities, the refineries; new goods go back out the same way, in the record's colour.
+      const scrap = tone("#b9c3cf", 1.7);
+      const goods = accent.clone().lerp(white, 0.35).multiplyScalar(2);
+      trunk.forEach((_, k) => {
+        for (const back of [true, false]) {
+          const p0 = own();
+          for (let j = 0; j < 3; j++)
+            push(
+              trunkSpec,
+              k,
+              back,
+              back ? scrap : goods,
+              (p0 + j * 0.02) % 1,
+              0.6,
+              scale * 1.1,
+              ready(trunkSpec, k),
+            );
+        }
+      });
+      local.forEach((_, k) => {
+        if (own() < pulseShare * 0.4) {
+          const back = own() < 0.5;
+          push(
+            localSpec,
+            k,
+            back,
+            back ? scrap : goods,
+            own(),
+            0.5 + own(),
+            scale * 0.9,
+            ready(localSpec, k),
+          );
+        }
+      });
+    } else if (motif === "ages") {
+      // Care goes from each older person to the young one; their work goes to the workplace.
+      const care = warm.clone().multiplyScalar(2);
+      const work = accent.clone().lerp(white, 0.35).multiplyScalar(1.8);
+      local.forEach((l, k) => {
+        if (own() < 0.3 + pulseShare * 0.5)
+          push(
+            localSpec,
+            k,
+            false,
+            young[l.b] ? care : work,
+            own(),
+            0.5 + own(),
+            scale,
+            ready(localSpec, k),
+          );
+      });
+      trunk.forEach((_, k) => {
+        for (let j = 0; j < perTrunk; j++)
+          push(trunkSpec, k, j % 2 === 1, hot, own(), 0.5 + own(), scale, ready(trunkSpec, k));
       });
     } else if (motif === "freight") {
       // Convoys of loads, one each way on every trunk; on the system shape, steady streams fall
@@ -1270,7 +1769,7 @@ const network: Kind = (ctx) => {
               load,
               (p0 + j * 0.018) % 1,
               0.6,
-              scale * 1.6,
+              scale * 1.15,
               ready(trunkSpec, k),
             );
         }
@@ -1284,7 +1783,7 @@ const network: Kind = (ctx) => {
             load.clone().multiplyScalar(0.7),
             own(),
             0.5 + own() * 0.5,
-            scale * 1.2,
+            scale * 0.9,
             ready(localSpec, k),
           );
       });
@@ -1427,6 +1926,40 @@ const network: Kind = (ctx) => {
           );
         }
       });
+    } else if (motif === "delay") {
+      // Light crosses between worlds at one speed, so a long crossing takes long: each packet's
+      // speed falls as its trunk's length grows. Inside a world the same light takes moments.
+      const reach = auScene(1);
+      trunk.forEach((l, k) => {
+        const sp = Math.min(1, Math.max(0.06, (0.5 * reach) / Math.max(dist(l.a, l.b), 1e-6)));
+        for (let j = 0; j < perTrunk; j++)
+          push(trunkSpec, k, j % 2 === 1, hot, own(), sp, scale * 1.2, ready(trunkSpec, k));
+      });
+      local.forEach((_, k) => {
+        if (own() < pulseShare * 0.6)
+          push(
+            localSpec,
+            k,
+            own() < 0.5,
+            hot,
+            own(),
+            3 + own() * 3,
+            scale * 0.8,
+            ready(localSpec, k),
+          );
+      });
+    } else if (motif === "tasks") {
+      // Work goes in from each person to their task; checked work goes on along the trunks.
+      const work = accent.clone().lerp(white, 0.3).multiplyScalar(1.8);
+      local.forEach((l, k) => {
+        if (carer[l.a] && !carer[l.b] && own() < pulseShare * 0.5)
+          push(localSpec, k, true, work, own(), 0.5 + own(), scale, ready(localSpec, k));
+      });
+      trunk.forEach((l, k) => {
+        const used = Math.max(ready(trunkSpec, k), turnAt[l.b] as number);
+        for (let j = 0; j < perTrunk; j++)
+          push(trunkSpec, k, j % 2 === 1, hot, own(), 0.5 + own(), scale, used);
+      });
     } else if (motif === "clocks") {
       // Nothing travels to the centre until a review is done; then its answer flies in.
       trunk.forEach((l, k) => {
@@ -1443,8 +1976,7 @@ const network: Kind = (ctx) => {
       // Data (and unlock and results): both ways, from a link's drawing on; a failed result's
       // traffic stops. Round one centre, what flows back (measurements, reports) runs cooler.
       const cool = cyan.clone().lerp(accent, 0.3).multiplyScalar(1.6);
-      const end = (l: L) =>
-        motif === "results" && !pass[l.b] ? (turnAt[l.b] as number) + 0.02 : 9;
+      const end = (l: L) => (judged && !pass[l.b] ? (turnAt[l.b] as number) + 0.02 : 9);
       for (let k = 0; k < trunk.length; k++)
         for (let j = 0; j < perTrunk; j++) {
           const back = j % 2 === 1;
@@ -1538,6 +2070,44 @@ const network: Kind = (ctx) => {
           : tone("#c2553c", 0.35),
       );
       c0.copy(pending).multiplyScalar(isHub ? 1.8 : 1);
+    } else if (motif === "pipeline") {
+      // What carries on lights up; the rest dim by their rank.
+      c1.copy(
+        pass[i]
+          ? accent
+              .clone()
+              .lerp(white, 0.3)
+              .multiplyScalar(isHub ? 2.6 : 1.8)
+          : accent.clone().multiplyScalar(0.12 + 0.3 * own()),
+      );
+    } else if (motif === "mentor") {
+      if (carer[i])
+        c0.copy(warm)
+          .lerp(white, 0.5)
+          .multiplyScalar(isHub ? 2.4 : 1.8);
+      else {
+        // The population waits dim; each found node lights up.
+        c1.copy(c0).lerp(white, 0.35).multiplyScalar(1.6);
+        c0.multiplyScalar(0.3);
+      }
+    } else if (motif === "tasks") {
+      if (carer[i]) {
+        // A task waits grey and glows once its work is checked.
+        c1.copy(accent)
+          .lerp(white, 0.45)
+          .multiplyScalar(isHub ? 2.6 : 2);
+        c0.copy(pending).multiplyScalar(isHub ? 1.6 : 1.1);
+        nodeScale[i] = 1.7;
+      }
+    } else if (motif === "ages") {
+      // The young they care for in a cool light, everyone else dim, the old warm.
+      const elder = warm.clone().lerp(white, 0.15).multiplyScalar(1.7);
+      if (young[i]) c0.copy(tone("#8fd3ff")).lerp(white, 0.2).multiplyScalar(1.5);
+      else if (!isHub) c0.copy(accent).lerp(white, 0.3).multiplyScalar(0.7);
+      if ((oldAt[i] as number) >= 0) {
+        if ((turnAt[i] as number) >= 0) c1.copy(elder);
+        else c0.copy(elder);
+      }
     } else if (layout === "swarm") c1.copy(c0).lerp(white, 0.35).multiplyScalar(1.3);
     nodeCol.set([c0.r, c0.g, c0.b], i * 3);
     if ((turnAt[i] as number) >= 0) {
@@ -1554,20 +2124,26 @@ const network: Kind = (ctx) => {
     grow: nodeGrow,
     colour: nodeCol,
     size: nodeSize,
-    scale: neo ? nodeScale : undefined,
+    scale: neo || motif === "tasks" ? nodeScale : undefined,
     min: 1.6,
     max: 18,
     twinkle: motif === "sensing" ? 0.85 : motif === "ticks" ? 0 : 0.35,
     flare: 0.7,
     haze,
     turn: turning
-      ? { at: nodeTurn, colour: nodeTurnCol, flare: layout === "swarm" ? 1.4 : 0.8 }
+      ? {
+          at: nodeTurn,
+          colour: nodeTurnCol,
+          flare: layout === "swarm" || motif === "mentor" ? 1.4 : 0.8,
+        }
       : undefined,
   });
   // Hubs as large as their clusters: a few great ones and many small, as networks grow.
   const hubPos = new Float32Array(C * 3);
   const hubGrow = new Float32Array(C * 2);
   const hubScale = new Float32Array(C);
+  /** Recycle: how many of the first (largest) cities hold refineries. */
+  const refineries = Math.max(1, Math.round(C / 6));
   const hubCol = new Float32Array(C * 3);
   const hubTurnAt = new Float32Array(C * 2).fill(-1);
   const hubTurnCol = new Float32Array(C * 3);
@@ -1583,8 +2159,19 @@ const network: Kind = (ctx) => {
       c0.copy(future).lerp(white, 0.3).multiplyScalar(1.5);
       c1.copy(c0);
     }
-    if (motif === "money") c0.lerp(gold, 0.5);
-    if (motif === "freight" || motif === "care" || motif === "relay") c0.lerp(warm, 0.4);
+    if (paid) c0.lerp(gold, 0.5);
+    if (motif === "freight" || motif === "care" || motif === "relay" || motif === "recycle")
+      c0.lerp(warm, 0.4);
+    if (motif === "dividend" && c === 0) {
+      // The one fund: the largest light, in gold.
+      c0.copy(gold).lerp(white, 0.3).multiplyScalar(2.6);
+      hubScale[c] = 2.2;
+    }
+    if (motif === "recycle" && c < refineries) {
+      // The refineries, in the largest cities: furnace light.
+      c0.copy(tone("#ff8a3d", 2.4));
+      hubScale[c] = (hubScale[c] as number) * 1.5;
+    }
     if (motif === "ticks") c0.lerp(white, 0.5);
     if (motif === "unlock") {
       // Locked from the start, opening in the record's colour.
@@ -1597,10 +2184,17 @@ const network: Kind = (ctx) => {
     } else if (motif === "alert") {
       c1.copy(hubBase).lerp(white, 0.3).multiplyScalar(1.2);
       c0.multiplyScalar(0.7);
-    } else if (motif === "results") {
+    } else if (judged) {
       const ok = pass[hub(c)];
-      c1.copy(ok ? hubBase.clone().multiplyScalar(1.4) : tone("#c2553c", 0.4));
-      c0.copy(pending).multiplyScalar(1.4);
+      const pipe = motif === "pipeline";
+      c1.copy(
+        ok
+          ? hubBase.clone().multiplyScalar(1.4)
+          : pipe
+            ? accent.clone().multiplyScalar(0.35)
+            : tone("#c2553c", 0.4),
+      );
+      if (!pipe) c0.copy(pending).multiplyScalar(1.4);
       // The one design that passes all the way becomes the plant: the largest light at the end.
       if (layout === "tree" && ok && !parentOf.includes(c) && c > 0) hubScale[c] = 2;
     } else if (motif === "clocks") {
@@ -1657,6 +2251,87 @@ const network: Kind = (ctx) => {
         haze,
       }),
     );
+  }
+  if (motif === "replicate") {
+    // Each confirmation: a line flashing in from someone in another cluster, and the node one
+    // step brighter, up to three steps.
+    const stepAt: number[][] = [[], [], []];
+    const stepPos: number[][] = [[], [], []];
+    const R = {
+      from: [] as number[],
+      to: [] as number[],
+      link: [] as number[],
+      born: [] as number[],
+    };
+    for (let i = 0; i < n; i++) {
+      const u = own();
+      const count = u < 0.35 ? 0 : u < 0.65 ? 1 : u < 0.85 ? 2 : 3;
+      const b0 = (born[i] as number) + 0.06;
+      if (count === 0 || b0 > 0.88) continue;
+      const times = Array.from({ length: count }, () => b0 + (0.94 - b0) * own()).sort(
+        (x, y) => x - y,
+      );
+      times.forEach((t, j) => {
+        let who = -1;
+        for (let k = 0; k < 8 && who < 0; k++) {
+          const q = Math.floor(own() * n);
+          if (owner[q] !== owner[i] && (born[q] as number) < t - 0.05) who = q;
+        }
+        if (who < 0) return;
+        (stepAt[j] as number[]).push(t, 0.02);
+        (stepPos[j] as number[]).push(...nodeAt(i).toArray());
+        R.from.push(...nodeAt(who).toArray());
+        R.to.push(...nodeAt(i).toArray());
+        R.link.push(dist(who, i) * (shape === "flat" ? 0.18 : 0.12), own(), 0.3);
+        R.born.push(t - 0.03, 0.03);
+      });
+    }
+    stepAt.forEach((at, j) => {
+      if (at.length === 0) return;
+      glowsExtra(
+        makeGlows(ctx, clock, {
+          position: new Float32Array(stepPos[j] as number[]),
+          grow: new Float32Array(at),
+          colour: accent
+            .clone()
+            .lerp(white, 0.3 + 0.2 * j)
+            .multiplyScalar(0.5 + 0.25 * j),
+          size: nodeSize * (1.6 + 0.8 * j),
+          min: 2,
+          max: 20,
+          twinkle: 0.2,
+          flare: 1.2,
+          haze,
+        }),
+      );
+    });
+    if (R.born.length) {
+      const confirms = makeLinks(
+        ctx,
+        {
+          from: new Float32Array(R.from),
+          to: new Float32Array(R.to),
+          link: new Float32Array(R.link),
+          born: new Float32Array(R.born),
+          segments: R.born.filter((_, k) => k % 2 === 0).map(() => 12),
+        },
+        {
+          line: accent.clone().multiplyScalar(0.16),
+          pulse: white.clone().lerp(accent, 0.3).multiplyScalar(1.6),
+          pulses: 0,
+          flash: 1,
+          sphere,
+        },
+      );
+      web.add(confirms.lines);
+      extras.push({
+        update: (time, _px, t) => {
+          confirms.uniforms.uClock.value = t;
+          confirms.update(time);
+        },
+        dispose: () => confirms.dispose(),
+      });
+    }
   }
   if (motif === "alert") {
     // The alert: red over each node from when it arrives until the answer reaches it.
@@ -1881,9 +2556,6 @@ const network: Kind = (ctx) => {
   disposers.push(() => sky.dispose());
   let earth: ReturnType<typeof makeEarth> | undefined;
   let spin: THREE.Object3D | undefined;
-  const sunAt = new T.Vector3(-0.62, 0.18, -0.76).multiplyScalar(2e4);
-  const camDir = new T.Vector3(0.38, 0.34, 0.86).normalize();
-  let spinStart = 0;
   const updaters: ((time: number, px: number) => void)[] = [];
   if (shape === "globe") {
     earth = makeEarth(ctx, { sun: sunAt });
@@ -1891,23 +2563,28 @@ const network: Kind = (ctx) => {
     spin = earth.group.children[0]?.children[0];
     (spin ?? earth.group).add(web);
     disposers.push(() => earth?.dispose());
-    // Turn the globe so the first cluster faces the camera at the start.
-    const tilt = new T.Quaternion().setFromAxisAngle(
-      new T.Vector3(0, 0, 1),
-      (23.44 * Math.PI) / 180,
-    );
-    const c0v = centres[0] as THREE.Vector3;
-    let best = -2;
-    for (let a = 0; a < Math.PI * 2; a += 0.01) {
-      const w = c0v
-        .clone()
-        .applyAxisAngle(new T.Vector3(0, 1, 0), a)
-        .applyQuaternion(tilt);
-      const d = w.dot(camDir);
-      if (d > best) {
-        best = d;
-        spinStart = a;
-      }
+    if (motif === "dividend") {
+      // The Moon, its near side to the Earth, and the mine on it the royalties come from.
+      const moon = makeRock(ctx, "moon.jpg", MOON_R, sunAt);
+      moon.mesh.position.copy(moonAt);
+      moon.mesh.quaternion.setFromUnitVectors(
+        new T.Vector3(1, 0, 0),
+        moonAt.clone().negate().normalize(),
+      );
+      web.add(moon.mesh);
+      disposers.push(() => moon.dispose());
+      glowsExtra(
+        makeGlows(ctx, clock, {
+          position: new Float32Array(mine.toArray()),
+          grow: new Float32Array([-1, 0.01]),
+          colour: gold.clone().lerp(white, 0.3).multiplyScalar(2.6),
+          size: nodeSize * 4,
+          min: 3,
+          max: 40,
+          twinkle: 0.1,
+          flare: 0,
+        }),
+      );
     }
     if (layout === "orbits") {
       // Satellites on their orbits over the ground web, plane after plane launched, each orbit a
@@ -2120,8 +2797,9 @@ const network: Kind = (ctx) => {
     new T.Vector3(0, 0, 1),
     (23.44 * Math.PI) / 180,
   );
-  // A motif's own changes are the motion to watch, so the globe turns less under them.
-  const spinBy = motif === "data" ? 2.4 : 1.4;
+  // A motif's own changes are the motion to watch, so the globe turns less under them; rail's
+  // region stays in view, and the dividend's Moon and fund hold still.
+  const spinBy = motif === "data" ? 2.4 : motif === "dividend" ? 0 : motif === "rail" ? 0.4 : 1.4;
   const turn = (p: number) => spinStart + ramp(p, 0, 1) * spinBy;
   // The record's own swing: which way the camera turns as it pulls back, and from where.
   const camRand = rng(seed ^ 0x5bd1e995);
@@ -2166,7 +2844,8 @@ const network: Kind = (ctx) => {
         position: [cam.x, cam.y, cam.z],
         target: [tgt.x, tgt.y, tgt.z],
         near: Math.min(dist * 0.9, Math.max(dist * 0.3, 1.08 - tgt.length())),
-        far: dist * 3,
+        // The dividend's Moon stands well beyond the Earth.
+        far: motif === "dividend" ? Math.max(dist * 3, 12) : dist * 3,
       };
     }
     const target: V3 = [e0.x * (1 - k), 0, e0.z * (1 - k)];
@@ -2179,7 +2858,7 @@ const network: Kind = (ctx) => {
   // Money and ticks pulse every node in step: as the payments land, as the beacons tick.
   const beat = (time: number) => {
     const s = (inStep + time * flowRate) % 1;
-    if (motif === "money") return ramp(s, 0.8, 0.9) * (1 - ramp(s, 0.92, 1));
+    if (paid) return ramp(s, 0.8, 0.9) * (1 - ramp(s, 0.92, 1));
     // A tick flashes as its pulse leaves the beacon, at the start of the pulse's run.
     if (motif === "ticks") return Math.max(0, 1 - s * 10) ** 2;
     return 0;
@@ -2202,7 +2881,7 @@ const network: Kind = (ctx) => {
       }
       packets.uniforms.uClock.value = t;
       packets.update(time, px);
-      if (motif === "money" || motif === "ticks") {
+      if (paid || motif === "ticks") {
         const b = time > 0 ? beat(time) : 0;
         nodes.uniforms.uGain.value = 1 + (motif === "ticks" ? 1.4 : 0.7) * b;
         hubs.uniforms.uGain.value = 1 + (motif === "ticks" ? 1 : 0.5) * b;

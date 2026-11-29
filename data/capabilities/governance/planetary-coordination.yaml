@@ -40,4 +40,4 @@ inventions: [heat-permits]
 scene:
   kind: globe
   focus: Earth's cities glowing as heat sources, each country's share of the planet's heat budget lit in turn.
-  params: { lights: 1, grid: 0.6, look: cities, heat: 1 }
+  params: { lights: 1, grid: 0.6, look: cities, heat: 1, act: shares }

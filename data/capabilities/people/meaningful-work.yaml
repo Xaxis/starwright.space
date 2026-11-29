@@ -41,4 +41,4 @@ inventions: [climb-corps]
 scene:
   kind: network
   focus: People linked to the tasks they choose, each task glowing as its work is checked and used.
-  params: { shape: flat, nodes: 2000, clusters: 20, links: 0.45, pulses: 0.6 }
+  params: { shape: flat, nodes: 2000, clusters: 20, links: 0.45, pulses: 0.6, motif: tasks }

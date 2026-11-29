@@ -48,4 +48,4 @@ inventions: [air-census, wild-lease]
 scene:
   kind: globe
   focus: Forests, wetlands and grasslands linked into corridors across the continents.
-  params: { green: 0.9, look: forests }
+  params: { green: 0.9, look: forests, act: corridors }

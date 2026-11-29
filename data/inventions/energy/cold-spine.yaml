@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: globe
   focus: One cold line crossing a sea floor, then a ring of them linking the continents.
-  params: { grid: 1, solar: 0.5, lights: 1, look: oceans }
+  params: { grid: 1, solar: 0.5, lights: 1, look: oceans, act: spine }

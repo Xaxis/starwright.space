@@ -46,4 +46,4 @@ inventions: [climb-curriculum]
 scene:
   kind: network
   focus: Learners across the globe, each linked to a tutor and to each other, lights spreading as skills are mastered.
-  params: { shape: globe, nodes: 3000, clusters: 30, links: 0.35, pulses: 0.7 }
+  params: { shape: globe, nodes: 3000, clusters: 30, links: 0.35, pulses: 0.7, motif: mentor }

@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: globe
   focus: Permits as light over Earth's cities, dimming where heat-heavy work leaves for orbit.
-  params: { lights: 1, rings: 0.4, look: cities }
+  params: { lights: 1, rings: 0.4, look: cities, act: offload }

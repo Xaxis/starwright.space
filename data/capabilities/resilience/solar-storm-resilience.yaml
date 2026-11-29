@@ -44,4 +44,4 @@ inventions: [sail-sentinel]
 scene:
   kind: globe
   focus: Aurora over the poles as a storm arrives, and the grid holding its lights beneath it.
-  params: { grid: 1, lights: 0.8, look: poles }
+  params: { grid: 1, lights: 0.8, look: poles, act: storm }

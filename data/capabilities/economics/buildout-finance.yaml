@@ -43,4 +43,4 @@ inventions: [wright-commitment]
 scene:
   kind: globe
   focus: Money reaching the sunniest places on Earth, their deserts filling with panels as capital there gets cheaper.
-  params: { solar: 0.5, grid: 0.4, lights: 0.8, look: deserts }
+  params: { solar: 0.5, grid: 0.4, lights: 0.8, look: deserts, act: capital }

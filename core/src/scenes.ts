@@ -44,6 +44,17 @@ export const SCENE_PARAMS = {
     look: z
       .enum(["deserts", "oceans", "cities", "poles", "forests", "farms", "coasts", "villages"])
       .optional(),
+    /** What the story does over the look: offload (heavy work leaving each city for the ring in
+     * orbit, the city's heat dimming as it goes), shares (each country's share of the heat budget
+     * lit in turn), traffic (streets moving on power from the grid), storm (a solar storm's aurora
+     * spreading from both poles while the grid's lights hold), corridors (protected patches
+     * lighting one by one and joining into corridors), spine (one cold line along a sea floor,
+     * then a ring of them linking the continents), capital (money flowing from finance centres to
+     * the sunniest deserts ahead of their panels), fields (today's farmland as a patchwork, fields
+     * retiring to forest and grass as the green share grows, those left deepening as yields rise). */
+    act: z
+      .enum(["offload", "shares", "traffic", "storm", "corridors", "spine", "capital", "fields"])
+      .optional(),
   }),
   orbit: z.strictObject({
     stations: share.optional(),
@@ -300,10 +311,23 @@ export const SCENE_PARAMS = {
     /** What the network carries and how it lights: data (the default), money, freight, care
      * between two kinds of node, an alert spreading from one place and answered, links upgraded
      * one by one, locked nodes opening, beacons ticking in step, results that pass or fail,
-     * measurements from stations and satellites, or review clocks running down together.
-     * beam: one beam from orbit lighting every receiver under it at once (globe); relay: tanker
-     * bases on ocean islands, airliners on the routes between them, each met by a tanker that
-     * flies alongside for a stretch (globe). */
+     * measurements from stations and satellites, or review clocks running down together (flat;
+     * elsewhere data). beam: one beam from orbit lighting every receiver under it at once (globe);
+     * relay: tanker bases on ocean islands, airliners on the routes between them, each met by a
+     * tanker that flies alongside for a stretch (globe). delay: decisions flashing fast inside
+     * each world and crossing slowly between them, each crossing as long as light takes (system);
+     * mentor: a population there dim from the start, some lighting up as they are found, each
+     * linked to a mentor, the links share setting how many are found and how many link to each
+     * other; pipeline: a branching graph's stages lighting in turn, candidates ranked by
+     * brightness, one path carried through to the result (tree); replicate: nodes that brighten a
+     * step each time someone elsewhere confirms them; tasks: people and tasks as two kinds of
+     * node, each person linked to a task, each task glowing once its work is checked. Globe only:
+     * cities joined by lines laid on the ground, fast trains pulsing along them (rail); the Moon
+     * beside the Earth, royalties flowing from it to one fund that pays every hub and each hub its
+     * people (dividend). recycle: scrap flowing in steel grey from each city's people to its
+     * refinery and new goods flowing back out; ages: people coloured by age, the older share
+     * growing over the story, each person who turns old linked to a young one nearby they care
+     * for and to a workplace. A motif that does not fit the shape or layout draws the plain web. */
     motif: z
       .enum([
         "data",
@@ -319,6 +343,15 @@ export const SCENE_PARAMS = {
         "clocks",
         "beam",
         "relay",
+        "delay",
+        "mentor",
+        "pipeline",
+        "replicate",
+        "tasks",
+        "rail",
+        "dividend",
+        "recycle",
+        "ages",
       ])
       .optional(),
     /** How the nodes are arranged: clusters (web, the default); flat only: one centre with the

@@ -45,4 +45,4 @@ inventions: [open-olympiad]
 scene:
   kind: network
   focus: Points of talent lighting up on every continent, each linked to a mentor as it is found.
-  params: { shape: globe, nodes: 4000, clusters: 40, links: 0.2, pulses: 0.5 }
+  params: { shape: globe, nodes: 4000, clusters: 40, links: 0.2, pulses: 0.5, motif: mentor }

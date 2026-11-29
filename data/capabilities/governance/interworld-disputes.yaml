@@ -41,4 +41,4 @@ inventions: [light-time-constitution]
 scene:
   kind: network
   focus: Worlds as clusters, each dispute a pulse that takes minutes to cross between them.
-  params: { shape: system, nodes: 600, clusters: 10, links: 0.3, pulses: 0.5 }
+  params: { shape: system, nodes: 600, clusters: 10, links: 0.3, pulses: 0.5, motif: delay }

@@ -86,4 +86,4 @@ risks: >-
 scene:
   kind: network
   focus: Worlds as clusters around the Sun, fast decisions flashing inside each, slow shared ones crossing between them.
-  params: { shape: system, nodes: 1200, clusters: 20, links: 0.3, pulses: 0.6 }
+  params: { shape: system, nodes: 1200, clusters: 20, links: 0.3, pulses: 0.6, motif: delay }

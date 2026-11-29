@@ -44,4 +44,4 @@ inventions: []
 scene:
   kind: globe
   focus: Cities at night, their streets moving on power drawn from a clean grid.
-  params: { look: cities, grid: 0.7, lights: 1 }
+  params: { look: cities, grid: 0.7, lights: 1, act: traffic }

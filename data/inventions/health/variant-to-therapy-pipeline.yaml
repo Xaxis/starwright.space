@@ -82,4 +82,4 @@ risks: >-
 scene:
   kind: network
   focus: A flow from a genome to ranked variants to a designed therapy, each stage lighting the next.
-  params: { nodes: 1000, clusters: 12, links: 0.8, pulses: 0.8, shape: flat, layout: tree }
+  params: { nodes: 1000, clusters: 12, links: 0.8, pulses: 0.8, shape: flat, layout: tree, motif: pipeline }

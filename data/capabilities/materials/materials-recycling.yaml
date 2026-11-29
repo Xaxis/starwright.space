@@ -42,4 +42,4 @@ inventions: [potential-staircase, protein-ladder]
 scene:
   kind: network
   focus: Metal flowing back from the world's cities to refineries and out again as new goods.
-  params: { nodes: 1400, clusters: 24, links: 0.7, pulses: 0.8, shape: globe, motif: freight }
+  params: { nodes: 1400, clusters: 24, links: 0.7, pulses: 0.8, shape: globe, motif: recycle }

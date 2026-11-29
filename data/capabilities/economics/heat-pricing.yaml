@@ -46,4 +46,4 @@ inventions: [heat-permits]
 scene:
   kind: globe
   focus: Earth's heat budget drawn as a glow over its cities, with the costliest heat moving to orbit.
-  params: { lights: 1, grid: 0.8, rings: 0.3, look: cities, heat: 1 }
+  params: { lights: 1, grid: 0.8, rings: 0.3, look: cities, heat: 1, act: offload }
