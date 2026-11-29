@@ -40,4 +40,4 @@ inventions: [photon-bucket-relay]
 scene:
   kind: orbit
   focus: Beams of light stitched between satellites and down to the ground.
-  params: { stations: 0.7, beams: true }
+  params: { stations: 0.7, beams: true, motif: crosslinks }

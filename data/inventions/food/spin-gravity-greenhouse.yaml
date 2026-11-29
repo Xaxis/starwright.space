@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: habitat
   focus: A spinning ring of greenhouse modules, crops pressed outward by the spin as stars turn past.
-  params: { type: torus, spin: 0.8, green: 0.9 }
+  params: { type: torus, spin: 0.8, green: 0.9, motif: greenhouse }

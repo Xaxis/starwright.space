@@ -58,9 +58,34 @@ export const SCENE_PARAMS = {
     /** What the story opens close on, in place of the first unit, before it pulls back: robots
      * joining a lattice strut by strut (assembly), a film line unrolling bright ribbons that are
      * cut and folded into collectors (film), a machine shop turning lunar metal and glass into
-     * bearings and mirrors (shop), or a free-flying factory sending its products home in capsules
-     * that glow as they re-enter (factory). */
-    motif: z.enum(["assembly", "film", "shop", "factory"]).optional(),
+     * bearings and mirrors (shop), a free-flying factory sending its products home in capsules
+     * that glow as they re-enter (factory), a tanker docking at a depot to fill a lander bound for
+     * the Moon (dock), depots whose tanks fill a step as each quarter's contracts come due (fill),
+     * a tug shuttling between a depot in low orbit and the Moon (shuttle), depots in orbit and on
+     * the Moon trading propellant both ways (trade), every tracked object's orbit lit with the
+     * most crowded altitudes glowing brightest (traffic), a tug catching a dead satellite and
+     * dragging it down (capture), debris retired riskiest first under permits, the permitted
+     * craft marked (permits), or a satellite in a laser mesh, its crosslinks to its neighbours lit
+     * one by one and a beam down toward a ground station (crosslinks). */
+    motif: z
+      .enum([
+        "assembly",
+        "film",
+        "shop",
+        "factory",
+        "dock",
+        "fill",
+        "shuttle",
+        "trade",
+        "traffic",
+        "capture",
+        "permits",
+        "crosslinks",
+      ])
+      .optional(),
+    /** The Moon at its true distance with a depot on it and the lanes out to it; the story ends
+     * looking out along them from beyond the Earth. */
+    moon: z.boolean().optional(),
   }),
   moon: z.strictObject({
     bases: share.optional(),
@@ -76,8 +101,16 @@ export const SCENE_PARAMS = {
      * floor, frost building on its cold trap and a cable up to the sunlit rim (harvester), slim
      * masts on the rim catching the Sun and signalling rovers below (masts), a small robotic vault
      * in the floor (vault), or claims on the ridges and in the craters, lighting as they are filed
-     * and fading when they lapse (claims). */
-    motif: z.enum(["ice", "harvester", "masts", "vault", "claims"]).optional(),
+     * and fading when they lapse (claims). Or: oxygen plants on the rim of a polar crater, regolith
+     * fed in and tanks filling (oxygen); a refinery on a sunlit plain, regolith in and ingots,
+     * glass and oxygen tanks out (refinery); a base growing into a town of domes, farms and plants
+     * that could carry on alone (settlement). */
+    motif: z
+      .enum(["ice", "harvester", "masts", "vault", "claims", "oxygen", "refinery", "settlement"])
+      .optional(),
+    /** With telescopes: the far end is a base on the far side instead of the dish, the relays
+     * linking it to the pole and to a base on the near side. */
+    farside: z.boolean().optional(),
   }),
   swarm: z.strictObject({
     built: share.optional(),
@@ -307,7 +340,7 @@ export const SCENE_PARAMS = {
     type: z.enum(["cylinder", "torus", "dome", "sphere", "ship"]),
     spin: share.optional(),
     green: share.optional(),
-    /** Dome only: water and air loops cycling through it, closing over the story, the make-up
+    /** Dome or cylinder: water and air loops cycling through it, closing over the story, the make-up
      * water thinning to a trickle. */
     loops: z.boolean().optional(),
     /** The hull is cast as it is built: molten slag glowing at the front, the form spinning at its
@@ -315,8 +348,12 @@ export const SCENE_PARAMS = {
     slag: z.boolean().optional(),
     /** What the story shows beyond the build: torus only, the hub's docking ring with a return
      * ship always waiting at one berth (dock) or its neighbourhoods linked to the councils they
-     * run (councils); cylinder only, cast-rock shielding stopping cosmic rays (shield). */
-    motif: z.enum(["dock", "councils", "shield"]).optional(),
+     * run (councils) or the ring built of separate greenhouse modules, crops under grow light
+     * pressed to the outer floor (greenhouse); cylinder only, cast-rock shielding stopping cosmic
+     * rays (shield); dome only, a regolith reactor beside the recycler, regolith fed in from
+     * outside, waste, plants and reactor trading water, gas and metal round one loop, the metal
+     * stacking up as ingots (regolith). */
+    motif: z.enum(["dock", "councils", "shield", "greenhouse", "regolith"]).optional(),
   }),
   launch: z.strictObject({
     method: z.enum(["rocket", "mass-driver", "tether", "elevator", "loop", "sail"]),

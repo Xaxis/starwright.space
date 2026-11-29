@@ -86,4 +86,4 @@ risks: >-
 scene:
   kind: orbit
   focus: Depots in orbit filling with propellant as the contracts for each quarter come due.
-  params: { depots: 0.8, stations: 0.4 }
+  params: { depots: 0.8, stations: 0.4, motif: fill }

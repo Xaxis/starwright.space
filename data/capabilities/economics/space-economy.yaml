@@ -47,4 +47,4 @@ inventions: [depot-futures]
 scene:
   kind: orbit
   focus: Depots in orbit and on the Moon, ships trading propellant between them.
-  params: { stations: 0.5, depots: 0.7, collectors: 0.2 }
+  params: { stations: 0.5, depots: 0.7, collectors: 0.2, motif: trade, moon: true }

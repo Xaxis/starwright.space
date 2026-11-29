@@ -52,4 +52,4 @@ inventions: [rim-masts, clockwork-beacons]
 scene:
   kind: moon
   focus: Relay satellites over the Moon's poles linking bases on the near side and the far side.
-  params: { bases: 0.4, telescopes: true }
+  params: { bases: 0.4, telescopes: true, farside: true }

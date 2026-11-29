@@ -43,4 +43,4 @@ inventions: []
 scene:
   kind: orbit
   focus: Depots in low orbit, with tankers docking to fill landers bound for the Moon.
-  params: { depots: 0.9, stations: 0.2 }
+  params: { depots: 0.9, stations: 0.2, motif: dock }

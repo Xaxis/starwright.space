@@ -21,7 +21,9 @@
  * - traffic: two crossing tracks, a satellite and a fragment passing close where they cross, a
  *   warning lit as they near, other tracks filling the sky round them;
  * - capture: a tug closing on a dead, tumbling satellite, its arm taking hold, then dragging it
- *   down toward the air.
+ *   down toward the air;
+ * - crosslinks: a satellite in a laser mesh, its beams to its neighbours drawn out one by one, then
+ *   theirs to each other, then a beam down toward a ground station.
  *
  * "toward" is the Moon's direction in the workshop's frame, for craft that leave for it.
  */
@@ -50,7 +52,8 @@ export type WorkshopMotif =
   | "shuttle"
   | "trade"
   | "traffic"
-  | "capture";
+  | "capture"
+  | "crosslinks";
 /** Every orbit motif; permits keeps the first unit and changes the debris instead. */
 export type OrbitMotif = WorkshopMotif | "permits";
 export const ORBIT_MOTIFS: readonly OrbitMotif[] = [
@@ -65,6 +68,7 @@ export const ORBIT_MOTIFS: readonly OrbitMotif[] = [
   "traffic",
   "capture",
   "permits",
+  "crosslinks",
 ];
 export const hasWorkshop = (m: OrbitMotif | "none"): m is WorkshopMotif =>
   m !== "none" && m !== "permits";
@@ -1099,6 +1103,86 @@ const BUILDS: Record<WorkshopMotif, (env: Env) => Workshop> = {
         calls.dispose();
         lamps.dispose();
         flame.dispose();
+      },
+    };
+  },
+  crosslinks({ ctx, s, m }) {
+    const T = ctx.three;
+    const group = new T.Group();
+    const V = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
+    // A satellite and its neighbours in the mesh: ahead of it and behind it on its own orbit, and
+    // in the planes on either side, beyond it from the camera.
+    const at = [
+      V(0, 0, 0),
+      V(0.95, 0.04, -0.1),
+      V(-0.95, -0.04, 0.1),
+      V(0.38, 0.06, -0.85),
+      V(-0.42, -0.05, -0.8),
+    ];
+    for (const p of at) {
+      const sat = new T.Group();
+      sat.add(part(T, s.box, m.hull, [0, 0, 0], [0.1, 0.08, 0.08]));
+      for (const x of [-1, 1])
+        sat.add(part(T, s.box, m.panel, [x * 0.17, 0, 0], [0.22, 0.004, 0.08]));
+      sat.add(part(T, s.ball, m.hull, [0, 0.06, 0], [0.04, 0.04, 0.04]));
+      sat.position.copy(p);
+      group.add(sat);
+    }
+    // Each beam is drawn out from the satellite that locks on to its partner: first the middle
+    // one's, then the neighbours' to each other, then the beam down to the ground.
+    const LINKS: [number, number, number][] = [
+      [0, 1, 0.03],
+      [0, 2, 0.08],
+      [0, 3, 0.13],
+      [0, 4, 0.18],
+      [1, 3, 0.22],
+      [2, 4, 0.26],
+    ];
+    // Sized for a unit in low orbit (0.018 Earth radii a unit at 1.07), the ground lies 3.9 below.
+    const ground = V(0.15, -3.86, 0.3);
+    const beams = [
+      ...LINKS.map(([a, b, born]) => ({
+        points: [at[a] as THREE.Vector3, at[b] as THREE.Vector3],
+        born,
+      })),
+      { points: [at[0] as THREE.Vector3, ground], born: 0.3 },
+    ].map(({ points, born }, i) => {
+      const r = makeRibbons(ctx, [{ points, seed: i * 0.23 }], {
+        colour: "#7ff0ff",
+        pulse: ctx.colour,
+        width: 1.5,
+        pulses: 2,
+        speed: 0.8,
+        base: 0.55,
+      });
+      group.add(r.mesh);
+      return { r, born };
+    });
+    // Each satellite's terminal lights when its first beam locks on.
+    const first = at.map((_, i) =>
+      i === 0 ? -1 : Math.min(...LINKS.filter(([a, b]) => a === i || b === i).map(([, , t]) => t)),
+    );
+    const lamps = lights(ctx, at.length, "#bff8ff", 0.04);
+    at.forEach((p, i) => {
+      lamps.move(i, p.x, p.y + 0.06, p.z);
+    });
+    group.add(lamps.points);
+    return {
+      group,
+      update(time, p, px) {
+        for (const { r, born } of beams) {
+          r.reveal.value = 0.02 + ramp(p, born, born + 0.04);
+          r.on.value = ramp(p, born - 0.005, born + 0.005);
+          r.update(time);
+        }
+        first.forEach((t, i) => {
+          lamps.setOn(i, ramp(p, t, t + 0.02));
+        });
+        lamps.update(time, px);
+      },
+      dispose() {
+        for (const { r } of beams) r.dispose();
+        lamps.dispose();
       },
     };
   },

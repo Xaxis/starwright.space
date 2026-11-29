@@ -36,4 +36,4 @@ inventions: [sun-still]
 scene:
   kind: moon
   focus: The first oxygen plants at the lunar south pole, beside the dark craters that hold ice.
-  params: { bases: 0.3, mines: 0.4, domes: 0.1 }
+  params: { bases: 0.3, mines: 0.4, domes: 0.1, motif: oxygen }

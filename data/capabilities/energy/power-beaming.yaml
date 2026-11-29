@@ -42,4 +42,4 @@ inventions: [lighthouse-chain]
 scene:
   kind: orbit
   focus: Beams of light linking collectors, stations and depots across the Earth and Moon system.
-  params: { beams: true, collectors: 0.6, stations: 0.6, depots: 0.3 }
+  params: { beams: true, collectors: 0.6, stations: 0.6, depots: 0.3, moon: true }

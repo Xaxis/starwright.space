@@ -42,4 +42,4 @@ inventions: [ballute-ferry]
 scene:
   kind: orbit
   focus: Tugs shuttling between depots in low orbit and the Moon's distance.
-  params: { depots: 0.6, stations: 0.4 }
+  params: { depots: 0.6, stations: 0.4, motif: shuttle, moon: true }

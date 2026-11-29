@@ -37,4 +37,4 @@ inventions: [sun-still, magma-lake-cell]
 scene:
   kind: moon
   focus: A refinery on the lunar plain, regolith going in, ingots, glass and oxygen tanks coming out.
-  params: { bases: 0.4, mines: 0.6, domes: 0.2 }
+  params: { bases: 0.4, mines: 0.6, domes: 0.2, motif: refinery }

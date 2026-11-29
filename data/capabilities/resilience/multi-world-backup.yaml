@@ -39,4 +39,4 @@ inventions: [shadow-vault]
 scene:
   kind: moon
   focus: Domes and bases on the Moon growing into a settlement that could carry on alone.
-  params: { bases: 0.7, domes: 0.8, mines: 0.4 }
+  params: { bases: 0.7, domes: 0.8, mines: 0.4, motif: settlement }

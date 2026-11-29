@@ -8,6 +8,8 @@
  *   cooked, rovers crawling round it;
  * - driver: a mass driver on Mare Tranquillitatis, slugs racing up its coils and streaming to space;
  * - domes: glass domes beside the bases, green and lit inside;
+ * - farside (with telescopes): the far end is a base on the far side instead of the dish, the
+ *   relays linking it to the pole and to a base on the near side;
  * - telescopes: a radio dish in a far-side crater, quiet from Earth, linked home by relays over
  *   the poles;
  * - night: the story is a base riding into the long night. It opens on a base near the equator in
@@ -18,8 +20,11 @@
  * - motif: the story opens in a crater at the south pole instead, the Sun on its horizon and its
  *   floor in shadow that never lifts (lib/space/pole.ts): rovers drawing ice (ice), a rover's dome
  *   over the floor frosting its cold trap (harvester), masts on the sunlit rim signalling rovers
- *   below (masts), a robotic vault in the floor (vault), or claims round the pole lit as they are
- *   filed and fading when they lapse (claims).
+ *   below (masts), a robotic vault in the floor (vault), claims round the pole lit as they are
+ *   filed and fading when they lapse (claims), or oxygen plants on the rim filling their tanks
+ *   (oxygen). Two motifs open on a sunlit plain instead, in the Sun the rest of the story has: a
+ *   refinery turning regolith into ingots, glass and oxygen (refinery), or a base growing into a
+ *   town that no longer needs supplies from Earth (settlement).
  *
  * Units are lunar radii; the Earth sits at its true distance, 221 radii. The Moon is turned south
  * up, so the pole the story starts on is the top of the frame. Bases are drawn far larger than
@@ -49,7 +54,7 @@ import {
   storyBeats,
 } from "../lib/space/kit.ts";
 import { makeDots, makeFlow } from "../lib/space/points.ts";
-import { makePole, POLE_MOTIFS, type PoleMotif } from "../lib/space/pole.ts";
+import { makePole, PLAIN_MOTIFS, POLE_MOTIFS, type PoleMotif } from "../lib/space/pole.ts";
 import { makeRibbons } from "../lib/space/ribbons.ts";
 import { makeWorld } from "../lib/space/rock.ts";
 import type { Kind } from "../types.ts";
@@ -107,6 +112,13 @@ const CRATER_R = 0.0144;
 const CRATER_DEPTH = 0.24;
 /** With a motif, how high the Sun stands over the pole, degrees: about the most it ever does. */
 const POLE_SUN = 1.5;
+/** With refinery or settlement, the plain the story opens on instead: Mare Crisium for the
+ * refinery, Mare Fecunditatis for the town, both a little past noon under the Sun the rest of the
+ * Moon has (about 34 and 31 degrees up). */
+const PLAINS: Partial<Record<PoleMotif, [number, number]>> = {
+  refinery: [59, 17],
+  settlement: [51, -8],
+};
 
 const moon: Kind = (ctx) => {
   const T = ctx.three;
@@ -116,10 +128,13 @@ const moon: Kind = (ctx) => {
   const domes = share(ctx, "domes", 0);
   const driver = flag(ctx, "driver", false);
   const telescopes = flag(ctx, "telescopes", false);
+  const farside = telescopes && flag(ctx, "farside", false);
   const night = flag(ctx, "night", false);
   const motif: PoleMotif | "none" = night
     ? "none"
     : choice<PoleMotif | "none">(ctx, "motif", POLE_MOTIFS, "none");
+  const plain = motif !== "none" && PLAIN_MOTIFS.includes(motif) ? PLAINS[motif] : undefined;
+  const inCrater = motif !== "none" && !plain;
   const accent = ctx.colour;
   const bag = new Bag();
   const baseList = night ? NIGHT_ORDER.map((i) => BASES[i] as [number, number]) : BASES;
@@ -136,7 +151,7 @@ const moon: Kind = (ctx) => {
   const poleSun = (POLE_SUN * Math.PI) / 180;
   const sunLocal = night
     ? ll(T, nightSunLon(0), NIGHT_SUN_LAT)
-    : motif !== "none"
+    : inCrater
       ? new T.Vector3(-0.35, 0, -0.93)
           .normalize()
           .multiplyScalar(Math.cos(poleSun))
@@ -154,8 +169,9 @@ const moon: Kind = (ctx) => {
     hot: "#ff8a3a",
   });
   group.add(world.mesh);
-  const craterAt = ll(T, ...CRATER);
-  if (motif !== "none") world.crater(toWorld(craterAt), CRATER_R, CRATER_DEPTH);
+  // The motif's site: the crater (cut into the ground here) or the plain.
+  const siteAt = ll(T, ...(plain ?? CRATER));
+  if (inCrater) world.crater(toWorld(siteAt), CRATER_R, CRATER_DEPTH);
   const earth = makeEarth(ctx, { sun: sunPos });
   scene.add(earth.group);
   const placeEarth = farAway(ctx, earth.group, toWorld(new T.Vector3(1, 0, 0)), 221, 3.67);
@@ -501,7 +517,63 @@ const moon: Kind = (ctx) => {
       ),
     );
   }
-  teleGroup.add(dish, dishRing, smallDishes);
+  const dishGroup = new T.Group();
+  dishGroup.visible = !farside;
+  dishGroup.add(dish, dishRing, smallDishes);
+  teleGroup.add(dishGroup);
+  // With farside, a base stands where the dish would: modules round a pad, drawn as large as the
+  // dish so it reads from the far shot, its lamps lit as it grows.
+  const FAR_MODS = 6;
+  const farMods = new T.InstancedMesh(s.cyl, m.hull, FAR_MODS);
+  bag.add({ dispose: () => farMods.dispose() });
+  for (let i = 0; i < FAR_MODS; i++) {
+    const a = (i / FAR_MODS) * Math.PI * 2;
+    farMods.setMatrixAt(
+      i,
+      place(
+        DISH[0],
+        DISH[1],
+        Math.cos(a) * 0.035,
+        Math.sin(a) * 0.035,
+        0.006,
+        a,
+        [0.014, 0.04, 0.014],
+        true,
+      ),
+    );
+  }
+  const farPad = new T.Mesh(s.cyl, m.accent);
+  farPad.position.copy(ll(T, ...DISH, 1.0005));
+  farPad.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), ll(T, ...DISH));
+  farPad.scale.set(0.03, 0.0008, 0.03);
+  const farGroup = new T.Group();
+  farGroup.visible = farside;
+  farGroup.add(farMods, farPad);
+  teleGroup.add(farGroup);
+  const farGrow = growable(T, farMods);
+  const farPadGrow = grower(farPad);
+  const farLamps = makeDots(ctx, {
+    positions: Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2 + 0.3;
+      const f = frameAt(...DISH);
+      const v = f.n
+        .clone()
+        .addScaledVector(f.e, Math.cos(a) * (0.02 + (i % 3) * 0.012))
+        .addScaledVector(f.north, Math.sin(a) * (0.02 + (i % 3) * 0.012))
+        .normalize()
+        .multiplyScalar(1.012);
+      return [v.x, v.y, v.z];
+    }).flat(),
+    born: Array.from({ length: 12 }, (_, i) => 0.25 + i * 0.03),
+    colour: "#ffd08a",
+    colourB: accent,
+    size: 0.012,
+    minPx: 2.4,
+    maxPx: 8,
+    gain: 1.8,
+    twinkle: 0.3,
+  });
+  farGroup.add(farLamps.points);
   const smallGrow = growable(T, smallDishes, -0.5);
   const ringGrow = grower(dishRing);
   const relayDots = makeDots(ctx, {
@@ -514,9 +586,15 @@ const moon: Kind = (ctx) => {
     gain: 1.8,
     twinkle: 0,
   });
+  // Four links (each relay to the far end and to the pole), and with farside two more, each relay
+  // to a base on the near side.
+  const LINKS = farside ? 6 : 4;
   const relayLinks = makeRibbons(
     ctx,
-    [0, 1, 2, 3].map((i) => ({ points: [new T.Vector3(), new T.Vector3()], born: i / 4 })),
+    Array.from({ length: LINKS }, (_, i) => ({
+      points: [new T.Vector3(), new T.Vector3()],
+      born: i / LINKS,
+    })),
     { colour: "#9fe8ff", pulse: accent, width: 1.1, pulses: 3, speed: 0.7, base: 0.6 },
   );
   teleGroup.add(relayDots.points, relayLinks.mesh);
@@ -524,12 +602,15 @@ const moon: Kind = (ctx) => {
   const dishTop = ll(T, ...DISH, 1.01);
   const poleBase = ll(T, ...first, 1.01);
   const relay = [new T.Vector3(), new T.Vector3()];
+  const nearBase = ll(T, ...(BASES[6] as [number, number]), 1.01);
   const relayPts = [
     [relay[0] as THREE.Vector3, dishTop],
     [relay[1] as THREE.Vector3, dishTop],
     [relay[0] as THREE.Vector3, poleBase],
     [relay[1] as THREE.Vector3, poleBase],
-  ];
+    [relay[0] as THREE.Vector3, nearBase],
+    [relay[1] as THREE.Vector3, nearBase],
+  ].slice(0, LINKS);
 
   // --- Landers coming and going from the first base ---------------------------------------------
   const padUp = ll(T, ...first, 1.003);
@@ -571,7 +652,7 @@ const moon: Kind = (ctx) => {
           m,
           bag,
           parent: group,
-          centre: craterAt,
+          centre: siteAt,
           radius: CRATER_R,
           sun: sunLocal,
           pole: new T.Vector3(0, -1, 0),
@@ -613,7 +694,7 @@ const moon: Kind = (ctx) => {
     // From the Sun's side, low across the crater: the floor dark below, the far wall's crest lit
     // and the masts or cables on it catching the light; then up and out, over the pole's claims or
     // to the whole Moon.
-    const c = toWorld(craterAt);
+    const c = toWorld(siteAt);
     const sw = toWorld(pole.sunward);
     const dir = (k: number) =>
       c
@@ -628,11 +709,18 @@ const moon: Kind = (ctx) => {
     const south = toWorld(new T.Vector3(0, -1, 0));
     const [a3, b3] = claims ? azel(dir(0.8)) : azel(toWorld(ll(T, 38, -32)));
     const f0 = toWorld(pole.focus);
+    // The plants, the refinery and the town are built over the first third: the camera holds on
+    // them, drawing back a little, before it pulls out.
+    const held = motif === "oxygen" || plain !== undefined;
+    const hold: Shot[] = held
+      ? [{ at: 0.3, d: pole.near * 1.8, az: a0 + 0.08, el: b0 + 0.04, target: [f0.x, f0.y, f0.z] }]
+      : [];
     shots = [
       { at: 0, d: pole.near, az: a0, el: b0, target: [f0.x, f0.y, f0.z] },
-      { at: 0.35, d: 0.13, az: a1, el: b1, target: C0 },
+      ...hold,
+      { at: held ? 0.5 : 0.35, d: 0.13, az: a1, el: b1, target: C0 },
       {
-        at: 0.7,
+        at: held ? 0.75 : 0.7,
         d: claims ? 0.42 : 1,
         az: a2,
         el: b2,
@@ -774,7 +862,13 @@ const moon: Kind = (ctx) => {
       relayAttr.needsUpdate = true;
       relayDots.built.value = ramp(p, 0.35, 0.5);
       relayDots.update(time, px);
-      for (let i = 0; i < 4; i++) relayLinks.set(i, relayPts[i] as THREE.Vector3[]);
+      for (let i = 0; i < LINKS; i++) relayLinks.set(i, relayPts[i] as THREE.Vector3[]);
+      if (farside) {
+        farPadGrow(ramp(p, 0.12, 0.25));
+        for (let i = 0; i < FAR_MODS; i++) farGrow.set(i, ramp(p, 0.18 + i * 0.05, 0.3 + i * 0.05));
+        farLamps.built.value = p;
+        farLamps.update(time, px);
+      }
       relayLinks.built.value = ramp(p, 0.45, 0.8);
       relayLinks.update(time);
       pole?.update(time, p, px);
@@ -783,7 +877,16 @@ const moon: Kind = (ctx) => {
       sky.dispose();
       world.dispose();
       earth.dispose();
-      for (const x of [lights, stores, rovers, furnaces, relayDots, landersOut, landersIn])
+      for (const x of [
+        lights,
+        stores,
+        rovers,
+        furnaces,
+        relayDots,
+        landersOut,
+        landersIn,
+        farLamps,
+      ])
         x.dispose();
       rig.dispose();
       relayLinks.dispose();

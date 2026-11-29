@@ -36,4 +36,4 @@ inventions: [regolith-microbe-loop]
 scene:
   kind: habitat
   focus: A green-filled rotating habitat where air, water and food cycle in a closed loop.
-  params: { type: cylinder, spin: 0.6, green: 0.8 }
+  params: { type: cylinder, spin: 0.6, green: 0.8, loops: true }

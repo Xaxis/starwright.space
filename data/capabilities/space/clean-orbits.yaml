@@ -51,4 +51,4 @@ inventions: [lorentz-shepherd]
 scene:
   kind: orbit
   focus: Earth's low orbits crowded with satellites and debris, and the first tugs clearing them.
-  params: { stations: 0.3, depots: 0.1, debris: 1 }
+  params: { stations: 0.3, depots: 0.1, debris: 1, motif: capture }

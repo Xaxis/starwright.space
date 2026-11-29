@@ -10,16 +10,24 @@
  *   radiators and engines);
  * - spin: how fast it turns at the end (each turns once complete);
  * - green: how much of its land is fields and forest at the end;
- * - loops (dome): its water and air shown cycling, a water main round the floor through a recycler
- *   and air rising over the middle and sinking at the cold glass, the loops closing as the story
- *   goes and the make-up water from outside thinning to a trickle;
+ * - loops (dome or cylinder): its water and air shown cycling, the loops closing as the story goes
+ *   and the make-up water from outside thinning to a trickle. In a dome, a water main round the
+ *   floor through a recycler and air rising over the middle and sinking at the cold glass; in a
+ *   cylinder, water down each land strip and back through a recycler at one end, and air rising
+ *   off the warm land toward the axis and sinking again over the cold windows;
  * - slag: the hull is cast as it is built, molten rock poured into a form already spinning at its
  *   working rate, glowing at the front and cooling behind it;
  * - motif: what the story shows beyond the build. Torus: dock, a despun docking ring on the hub,
  *   the first thing built, a return ship waiting at one berth from the first frame to the last
  *   while other ships come and go; councils, the ring's neighbourhoods lighting up and linked to
- *   each other and to the council at the hub. Cylinder: shield, cast rock spreading over the hull's
- *   land strips, cosmic rays that crossed the inside before it stopping at the rock after.
+ *   each other and to the council at the hub; greenhouse, the ring built of separate greenhouse
+ *   modules, crops on the outer floor growing toward the hub (the spin presses them outward, so
+ *   their up is inward) under grow lights hung from the ring's inner side. Cylinder: shield, cast
+ *   rock spreading over the hull's land strips, cosmic rays that crossed the inside before it
+ *   stopping at the rock after. Dome: regolith, a reactor beside the recycler where microbes fed
+ *   on the base's waste leach metal from regolith brought in through the berm; waste, plants and
+ *   reactor trade water and gas round one loop, and the metal stacks up as ingots; the camera comes
+ *   in over the loop as it closes.
  *
  * Units are the habitat's own; the Earth hangs far off in the black for scale. Every part grows
  * into place rather than appearing: end caps close like an iris, spokes reach out from the hub,
@@ -54,8 +62,8 @@ import type { Kind } from "../types.ts";
 
 type HabType = "cylinder" | "torus" | "dome" | "sphere" | "ship";
 const TYPES: readonly HabType[] = ["cylinder", "torus", "dome", "sphere", "ship"];
-type HabMotif = "dock" | "councils" | "shield";
-const MOTIFS: readonly HabMotif[] = ["dock", "councils", "shield"];
+type HabMotif = "dock" | "councils" | "shield" | "greenhouse" | "regolith";
+const MOTIFS: readonly HabMotif[] = ["dock", "councils", "shield", "greenhouse", "regolith"];
 
 const GLASS_VERT = /* glsl */ `
 ${VERT_HEAD}
@@ -177,6 +185,8 @@ const habitat: Kind = (ctx) => {
   const dock = type === "torus" && motif === "dock";
   const councils = type === "torus" && motif === "councils";
   const shield = type === "cylinder" && motif === "shield";
+  const greenhouse = type === "torus" && motif === "greenhouse";
+  const leach = type === "dome" && motif === "regolith";
   const accent = ctx.colour;
   const bag = new Bag();
   const s = shapes(ctx, bag);
@@ -350,6 +360,123 @@ const habitat: Kind = (ctx) => {
             };
           })()
         : undefined;
+      // With loops: water down one side of each land strip and back up the other, through a
+      // recycler on the axis at the -y end; air cells rising off the warm land toward the axis and
+      // sinking again over the cold windows; make-up water piped in through the end cap, thinning
+      // as the loops close.
+      const cycle = loops
+        ? (() => {
+            const LAND = [0, 1, 2].map((k) => (Math.PI * 2 * k) / 3 + Math.PI / 6);
+            const at = (th: number, rad: number, y: number) =>
+              new T.Vector3(Math.sin(th) * rad, y, Math.cos(th) * rad);
+            const end = -half + 0.3;
+            const tanks = [0, 1, 2].map((i) => {
+              const a = (i / 3) * Math.PI * 2 + 0.4;
+              const x = mesh(
+                s.cyl,
+                m.tank,
+                [Math.cos(a) * 0.16, -half + 0.2, Math.sin(a) * 0.16],
+                [0.13, 0.3, 0.13],
+              );
+              spinner.add(x);
+              return grower(x, "y", -0.5);
+            });
+            const run = (th: number, y0: number, y1: number, n: number) =>
+              Array.from({ length: n }, (_, i) => at(th, 0.955, mix(y0, y1, i / (n - 1))));
+            const water = makeRibbons(
+              ctx,
+              LAND.map((th, k) => {
+                const yA = -half * 0.92;
+                const yB = half * 0.92;
+                const w = 0.22;
+                const pts = [
+                  ...run(th - w, yA, yB, 40),
+                  ...Array.from({ length: 6 }, (_, i) =>
+                    at(th - w + (2 * w * (i + 1)) / 7, 0.955, yB),
+                  ),
+                  ...run(th + w, yB, yA, 40),
+                  // In to the recycler on the axis and out again.
+                  ...Array.from({ length: 8 }, (_, i) =>
+                    at(th + w * (1 - i / 7), mix(0.955, 0.25, i / 7), mix(yA, end, i / 7)),
+                  ),
+                  ...Array.from({ length: 8 }, (_, i) =>
+                    at(th - w * (i / 7), mix(0.25, 0.955, i / 7), mix(end, yA, i / 7)),
+                  ),
+                ];
+                return { points: pts, seed: k * 0.31 };
+              }),
+              {
+                colour: "#4cc3ff",
+                pulse: "#d8f4ff",
+                width: 1.6,
+                pulses: 10,
+                speed: 0.04,
+                base: 0.5,
+              },
+            );
+            // Each cell: out along the floor to the land's middle and up toward the axis, across,
+            // then down over the window and back along the floor.
+            const cells = LAND.flatMap((th) => [-1.6, 0, 1.6].map((y) => ({ th, y })));
+            const air = makeRibbons(
+              ctx,
+              cells.map(({ th, y }, i) => {
+                const mid = th + Math.PI / 6;
+                const pts = Array.from({ length: 49 }, (_, j) => {
+                  const t = (j / 48) * Math.PI * 2;
+                  return at(mid - (Math.PI / 6) * Math.sin(t), 0.62 + 0.3 * Math.cos(t), y);
+                });
+                return { points: pts, born: (i / cells.length) * 0.6, seed: i * 0.29 };
+              }),
+              {
+                colour: "#bff5d8",
+                pulse: "#ffffff",
+                width: 1.2,
+                pulses: 3,
+                speed: 0.07,
+                base: 0.26,
+              },
+            );
+            const makeUp = makeFlow(ctx, {
+              count: 160,
+              colour: "#9fe0ff",
+              colourB: "#e8f8ff",
+              size: 0.03,
+              minPx: 1.5,
+              maxPx: 5,
+              rate: 0.08,
+              width: 0.02,
+              seed: 313,
+              gain: 1.6,
+            });
+            makeUp.from.set(0.5, -half - 1.6, 0.3);
+            makeUp.to.set(0, end, 0);
+            makeUp.bend.set(0.3, 0, 0);
+            spinner.add(water.mesh, air.mesh, makeUp.points);
+            return {
+              // As in a dome: the recycler goes in first, the water is piped round from it and the
+              // air starts moving once the hull is sealed, and the make-up stream thins as the
+              // loops close.
+              step(p: number, time: number, px: number) {
+                tanks.forEach((g, i) => {
+                  g(ramp(p, 0.18 + i * 0.04, 0.3 + i * 0.04));
+                });
+                water.reveal.value = 1.02 * ramp(p, 0.28, 0.8);
+                water.update(time);
+                air.built.value = 0.62 * ramp(p, 0.42, 0.8) + 0.02;
+                air.on.value = ramp(p, 0.4, 0.5);
+                air.update(time);
+                makeUp.on.value = ramp(p, 0.26, 0.36);
+                makeUp.share.value = 1 - 0.88 * ramp(p, 0.5, 0.95);
+                makeUp.update(time, px);
+              },
+              dispose() {
+                water.dispose();
+                air.dispose();
+                makeUp.dispose();
+              },
+            };
+          })()
+        : undefined;
       return {
         shots: [
           { at: 0, d: 2.9, az: 1.25, el: 0.32, target: [0, 0, 0] },
@@ -377,10 +504,12 @@ const habitat: Kind = (ctx) => {
             g(ramp(p, 0.5 + i * 0.05, 0.68 + i * 0.05));
           });
           rays?.step(p, time, px);
+          cycle?.step(p, time, px);
         },
         dispose() {
           shell.dispose();
           rays?.dispose();
+          cycle?.dispose();
         },
       };
     },
@@ -566,6 +695,106 @@ const habitat: Kind = (ctx) => {
             };
           })()
         : undefined;
+      // The greenhouse: collars where its modules join, crops on the outer floor growing toward
+      // the hub, grow lights hung from the ring's inner side. Each module's parts come once the
+      // ring's front has passed it, as the spokes do.
+      const reached = (a: number) =>
+        (((Math.PI / 2 - a + Math.PI * 3) % (Math.PI * 2)) / (Math.PI * 2)) % 1;
+      const farm = greenhouse
+        ? (() => {
+            const MODS = 12;
+            const span = (Math.PI * 2) / MODS;
+            const collars = Array.from({ length: MODS }, (_, k) => {
+              const a = k * span;
+              const x = mesh(
+                s.ring,
+                m.dark,
+                [Math.cos(a) * R, 0, Math.sin(a) * R],
+                [0.54, 0.54, 0.54],
+              );
+              x.quaternion.setFromUnitVectors(
+                new T.Vector3(0, 0, 1),
+                new T.Vector3(-Math.sin(a), 0, Math.cos(a)),
+              );
+              spinner.add(x);
+              return { g: grower(x), at: reached(a) };
+            });
+            const cropMat = bag.add(
+              new T.MeshStandardMaterial({
+                color: "#5fcf58",
+                roughness: 0.7,
+                emissive: "#2f8f3a",
+                emissiveIntensity: 0.55,
+              }),
+            );
+            const PER = 14;
+            const ROWS = [-0.08, 0, 0.08];
+            const crops = new T.InstancedMesh(s.cone, cropMat, MODS * PER * ROWS.length);
+            bag.add({ dispose: () => crops.dispose() });
+            const cropAt: number[] = [];
+            const up = new T.Vector3(0, 1, 0);
+            const cq = new T.Quaternion();
+            const cm = new T.Matrix4();
+            const cs = new T.Vector3(0.03, 0.09, 0.03);
+            let n = 0;
+            for (let k = 0; k < MODS; k++)
+              for (const y of ROWS)
+                for (let j = 0; j < PER; j++) {
+                  const a = k * span + ((j + 0.5) / PER) * span * 0.9;
+                  const out = new T.Vector3(Math.cos(a), 0, Math.sin(a));
+                  // Up is toward the hub: the spin presses everything out against the floor.
+                  cq.setFromUnitVectors(up, out.clone().negate());
+                  crops.setMatrixAt(n++, cm.compose(out.multiplyScalar(R + 0.16).setY(y), cq, cs));
+                  cropAt.push(reached(a));
+                }
+            spinner.add(crops);
+            const cropGrow = growable(T, crops, -0.5);
+            const lampPos: number[] = [];
+            const lampAt: number[] = [];
+            for (let k = 0; k < MODS; k++)
+              for (let j = 0; j < 4; j++) {
+                const a = k * span + ((j + 0.5) / 4) * span * 0.9;
+                lampPos.push(
+                  Math.cos(a) * (R - 0.13),
+                  (j % 2 ? 1 : -1) * 0.05,
+                  Math.sin(a) * (R - 0.13),
+                );
+                lampAt.push(reached(a));
+              }
+            const lamps = makeDots(ctx, {
+              positions: lampPos,
+              born: new Float32Array(lampAt.length).fill(-1),
+              colour: "#ff5ad0",
+              colourB: "#b47aff",
+              size: 0.03,
+              minPx: 1.8,
+              maxPx: 7,
+              gain: 2,
+              twinkle: 0.15,
+            });
+            spinner.add(lamps.points);
+            return {
+              step(built: number, p: number, time: number, px: number) {
+                for (const c of collars)
+                  c.g(Math.max(ramp(built - c.at, 0, 0.05), ramp(built, 0.96, 1)));
+                cropAt.forEach((at, i) => {
+                  cropGrow.set(i, ramp(p, 0.3 + 0.4 * at, 0.45 + 0.4 * at));
+                });
+                lampAt.forEach((at, i) => {
+                  lamps.setOn(
+                    i,
+                    Math.max(ramp(built - at, 0.02, 0.06), ramp(built, 0.96, 1)) *
+                      ramp(p, 0.22, 0.32),
+                  );
+                });
+                lamps.update(time, px);
+              },
+              dispose() {
+                lamps.dispose();
+              },
+            };
+          })()
+        : undefined;
       return {
         shots: dock
           ? [
@@ -588,9 +817,10 @@ const habitat: Kind = (ctx) => {
           spindleGrow(dock ? 1 : ramp(p, 0.03, 0.13));
           port?.step(p);
           towns?.step(p, time, px);
+          farm?.step(built, p, time, px);
           // A spoke reaches out from the hub once the ring has come round to it.
           for (const { g, a } of spokes) {
-            const at = (((Math.PI / 2 - a + Math.PI * 3) % (Math.PI * 2)) / (Math.PI * 2)) % 1;
+            const at = reached(a);
             g(ramp(p, 0.06, 0.14) * Math.max(ramp(built - at, 0, 0.07), ramp(built, 0.96, 1)));
           }
           for (const g of finGrow) g(ramp(p, 0.26, 0.4));
@@ -599,6 +829,7 @@ const habitat: Kind = (ctx) => {
         dispose() {
           shell.dispose();
           towns?.dispose();
+          farm?.dispose();
         },
       };
     },
@@ -856,9 +1087,11 @@ const habitat: Kind = (ctx) => {
       // The loops: a water main round the floor through the recycler, convection cells of air
       // rising over the warm middle and sinking at the cold glass, and the make-up water piped
       // in from outside through the berm. Built only for a dome that shows them.
+      // The recycler stands at the back on the left, round the floor from where the centre
+      // reactor would hide it from the camera at any point on its way.
+      const recyclerAt = new T.Vector3(-0.66, 0, -0.45);
       const loopRig = loops
         ? (() => {
-            const recyclerAt = new T.Vector3(-0.35, 0, -0.72);
             const tanks = [0, 1, 2].map((i) => {
               const a = (i / 3) * Math.PI * 2 + 0.4;
               const x = mesh(
@@ -949,6 +1182,151 @@ const habitat: Kind = (ctx) => {
           })()
         : undefined;
       // The glass.
+      // With regolith: the reactor at the back on the right, across from the recycler, regolith
+      // carried in to it through the berm, the loop from the recycler to it, on to the plants and
+      // back, and its metal leg out to a pile of ingots.
+      const leachRig = leach
+        ? (() => {
+            const at = new T.Vector3(0.45, 0, -0.66);
+            const drum = mesh(s.cyl, m.tank, [at.x, 0.09, at.z], [0.17, 0.18, 0.17]);
+            const hopper = mesh(
+              s.cone,
+              m.dark,
+              [at.x, 0.23, at.z],
+              [0.13, 0.09, 0.13],
+              [Math.PI, 0, 0],
+            );
+            hab.add(drum, hopper);
+            const drumGrow = grower(drum, "y", -0.5);
+            const hopperGrow = grower(hopper);
+            const glow = makeDots(ctx, {
+              positions: [at.x, 0.12, at.z + 0.09],
+              born: [-1],
+              colour: "#b8ff6a",
+              colourB: "#efffc8",
+              size: 0.05,
+              minPx: 2.5,
+              maxPx: 10,
+              gain: 2,
+              twinkle: 0.25,
+            });
+            hab.add(glow.points);
+            const feed = makeFlow(ctx, {
+              count: 140,
+              colour: "#a08f78",
+              colourB: "#d8c8b0",
+              size: 0.02,
+              minPx: 1.5,
+              maxPx: 5,
+              rate: 0.07,
+              width: 0.012,
+              seed: 331,
+              gain: 1.4,
+            });
+            feed.from.copy(at).normalize().multiplyScalar(2.1).setY(0.03);
+            feed.to.set(at.x, 0.27, at.z);
+            feed.bend.set(0, 0.25, 0);
+            hab.add(feed.points);
+            // The loop's three stops and the arcs between them, raised over the floor.
+            const recycler = recyclerAt.clone().setY(0.1);
+            const reactorTop = new T.Vector3(at.x, 0.2, at.z);
+            const plants = new T.Vector3(-0.05, 0.04, 0.32);
+            const pile = new T.Vector3(0.82, 0, -0.32);
+            const arc = (a: THREE.Vector3, b: THREE.Vector3, lift: number) =>
+              Array.from({ length: 25 }, (_, i) => {
+                const t = i / 24;
+                return a
+                  .clone()
+                  .lerp(b, t)
+                  .setY(mix(a.y, b.y, t) + lift * 4 * t * (1 - t));
+              });
+            const legs = [
+              { points: arc(recycler, reactorTop, 0.2), colour: "#d8b070", born: 0.38 },
+              { points: arc(reactorTop, plants, 0.25), colour: "#4cc3ff", born: 0.46 },
+              { points: arc(plants, recycler, 0.22), colour: "#bff5d8", born: 0.54 },
+              {
+                points: arc(reactorTop, pile.clone().setY(0.08), 0.12),
+                colour: "#ffb070",
+                born: 0.42,
+              },
+            ].map((l, i) => {
+              const r = makeRibbons(ctx, [{ points: l.points, born: l.born, seed: i * 0.3 }], {
+                colour: l.colour,
+                pulse: "#ffffff",
+                width: 1.6,
+                pulses: 4,
+                speed: 0.25,
+                base: 0.45,
+              });
+              hab.add(r.mesh);
+              return r;
+            });
+            const stops = makeDots(ctx, {
+              positions: [recycler, plants].flatMap((v) => [v.x, v.y + 0.04, v.z]),
+              born: [0.38, 0.46],
+              colour: "#9fffb0",
+              colourB: "#ffffff",
+              size: 0.035,
+              minPx: 2,
+              maxPx: 8,
+              gain: 1.8,
+              twinkle: 0.2,
+            });
+            hab.add(stops.points);
+            // The ingots, stacked crosswise as the metal comes out.
+            const metal = bag.add(
+              new T.MeshStandardMaterial({ color: "#c49a6c", metalness: 0.85, roughness: 0.35 }),
+            );
+            const INGOTS = 12;
+            const ingots = new T.InstancedMesh(s.box, metal, INGOTS);
+            bag.add({ dispose: () => ingots.dispose() });
+            const im = new T.Matrix4();
+            const iq = new T.Quaternion();
+            for (let i = 0; i < INGOTS; i++) {
+              const layer = Math.floor(i / 3);
+              const j = (i % 3) - 1;
+              iq.setFromAxisAngle(new T.Vector3(0, 1, 0), layer % 2 ? Math.PI / 2 : 0);
+              const off = new T.Vector3(0, 0, j * 0.045).applyQuaternion(iq);
+              im.compose(
+                pile
+                  .clone()
+                  .add(off)
+                  .setY(0.018 + layer * 0.032),
+                iq,
+                new T.Vector3(0.13, 0.03, 0.04),
+              );
+              ingots.setMatrixAt(i, im);
+            }
+            hab.add(ingots);
+            const ingotGrow = growable(T, ingots);
+            return {
+              // The reactor goes in after the recycler; regolith starts coming in, then the loop
+              // closes stop by stop and the metal piles up for the rest of the story.
+              step(p: number, time: number, px: number) {
+                drumGrow(ramp(p, 0.2, 0.3));
+                hopperGrow(ramp(p, 0.26, 0.32));
+                glow.setOn(0, ramp(p, 0.3, 0.36) * (0.85 + 0.15 * Math.sin(time * 2.2)));
+                glow.update(time, px);
+                feed.on.value = ramp(p, 0.3, 0.4);
+                feed.update(time, px);
+                for (const r of legs) {
+                  r.built.value = p;
+                  r.update(time);
+                }
+                stops.built.value = p;
+                stops.update(time, px);
+                for (let i = 0; i < INGOTS; i++)
+                  ingotGrow.set(i, ramp(p, 0.45 + i * 0.035, 0.48 + i * 0.035));
+              },
+              dispose() {
+                glow.dispose();
+                feed.dispose();
+                for (const r of legs) r.dispose();
+                stops.dispose();
+              },
+            };
+          })()
+        : undefined;
       const glassGeo = bag.add(new T.SphereGeometry(R, 96, 32, 0, Math.PI * 2, 0, Math.PI / 2));
       const glassU = {
         uCam: { value: new T.Vector3() },
@@ -975,7 +1353,11 @@ const habitat: Kind = (ctx) => {
       return {
         shots: [
           { at: 0, d: 2.6, az: 1.42, el: 0.32, target: [0, 0.35, 0] },
-          { at: 0.45, d: 4, az: 1.3, el: 0.42, target: [0, 0.3, 0] },
+          // With the regolith reactor the camera comes in over the loop as it closes, looking
+          // down past the centrifuge onto the recycler, the reactor, the plants and the ingots.
+          leach
+            ? { at: 0.6, d: 1.9, az: 1.3, el: 0.95, target: [0.05, 0.1, -0.3] }
+            : { at: 0.45, d: 4, az: 1.3, el: 0.42, target: [0, 0.3, 0] },
           { at: 1, d: 6.2, az: 1.15, el: 0.36, target: [0, 0.5, 0] },
         ],
         spinner,
@@ -1008,12 +1390,14 @@ const habitat: Kind = (ctx) => {
           ground.uniforms.uBump.value = 25;
           glassU.uBuilt.value = built;
           loopRig?.step(p, time, px);
+          leachRig?.step(p, time, px);
         },
         dispose() {
           floor.dispose();
           windows.dispose();
           ground.dispose();
           loopRig?.dispose();
+          leachRig?.dispose();
         },
       };
     },

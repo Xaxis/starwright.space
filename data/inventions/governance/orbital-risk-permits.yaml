@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: orbit
   focus: A crowded band of orbits thinning as permits retire dead satellites and debris.
-  params: { stations: 0.4, depots: 0.3, radiators: 0.2, debris: 1 }
+  params: { stations: 0.4, depots: 0.3, radiators: 0.2, debris: 1, motif: permits }

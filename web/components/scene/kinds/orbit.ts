@@ -19,8 +19,9 @@
  *   through the air (factory), a tanker filling a lander bound for the Moon at a depot (dock),
  *   depots filling as each quarter's contracts come due (fill), tugs out to the Moon and back
  *   (shuttle), propellant bought from the Moon and sold on (trade), two objects passing close
- *   where their tracks cross (traffic), or a tug catching a dead satellite and dragging it down
- *   (capture). The camera holds on it a little longer before pulling back. Two motifs change the
+ *   where their tracks cross (traffic), a tug catching a dead satellite and dragging it down
+ *   (capture), or a satellite's laser crosslinks to its neighbours lighting one by one
+ *   (crosslinks). The camera holds on it a little longer before pulling back. Two motifs change the
  *   debris as well: with traffic it stays, every tracked orbit lighting up over the story, the
  *   ones in the most crowded band brightest; with permits (which keeps the first unit) the
  *   riskiest orbits are retired first, and the craft holding permits show green;
@@ -616,14 +617,16 @@ const orbit: Kind = (ctx) => {
   const out = heroDir.clone();
   const side = new T.Vector3(0, 1, 0).cross(out).normalize();
   const up = out.clone().cross(side);
+  // A lone collector is seen more from above, from the side away from the Earth, so the Earth
+  // already sits low in the first frame and is in view when the camera swings off the collector
+  // toward it. A workshop keeps the lower angle: from the higher one, the turn after its hold
+  // passes over darker space.
   const off =
     hero === "collector"
-      ? out
-          .clone()
-          .multiplyScalar(0.75)
-          .addScaledVector(side, 0.55)
-          .addScaledVector(up, 0.25)
-          .normalize()
+      ? (shop
+          ? out.clone().multiplyScalar(0.75).addScaledVector(side, 0.55).addScaledVector(up, 0.25)
+          : out.clone().multiplyScalar(1.1).addScaledVector(side, 0.6).addScaledVector(up, 0.35)
+        ).normalize()
       : side
           .clone()
           .multiplyScalar(0.8)
@@ -636,13 +639,14 @@ const orbit: Kind = (ctx) => {
   ];
   const [az0, el0] = azel(off);
   const [azH] = azel(heroPos.clone().add(off.clone().multiplyScalar(0.5)));
-  // The last shot takes in the geostationary ring when something lives there (collectors, high
-  // depots, the hot craft that spread out to it); beams alone are the laser mesh in low orbit, so
-  // they keep the camera close. At 14 radii the ring of collectors just fills the frame; a few
-  // depots out there need less of it, and the Earth then reads larger.
+  // The story ends close, the day-lit Earth filling an eighth of the frame. With something at the
+  // geostationary ring (collectors, high depots, the hot craft that spread out to it) the camera
+  // stands a little farther off, so the ring's far arc clears the Earth's limb and runs up to the
+  // top of the frame with the beams coming down from it. From far enough to take in the whole
+  // ring, the Earth is a dot and the ring a faint line of points: the frame is nearly all black.
+  // Beams alone are the laser mesh in low orbit, closer still.
   const hasGeo = collectors > 0 || depots > 0.3 || radiators > 0.5;
-  const ringFull = collectors > 0 || radiators > 0.5;
-  const farD = elevator ? 19 : hasGeo ? (ringFull ? 14 : 10) : 4.6;
+  const farD = elevator ? 19 : hasGeo ? 5 : 4.6;
   const d0 = hero === "collector" ? 0.75 : 0.042;
   const H: [number, number, number] = [heroPos.x, heroPos.y, heroPos.z];
   const near: [number, number, number] =
@@ -678,7 +682,8 @@ const orbit: Kind = (ctx) => {
       el: 0.5,
       target: near,
     },
-    { at: t(0.65), d: Math.min(farD, 6), az: azH + 0.15, el: 0.55, target: [0, 0, 0] },
+    // Bound for the Moon the camera is still pulling out here.
+    { at: t(0.65), d: moonOn ? 6 : Math.min(farD, 6), az: azH + 0.15, el: 0.55, target: [0, 0, 0] },
     moonOn ? moonShot() : { at: 1, d: farD, az: azH - 0.1, el: 0.62, target: endTarget },
   ];
   /** With the Moon the story ends beyond the Earth, looking out along the lanes: the Earth low in

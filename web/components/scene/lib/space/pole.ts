@@ -12,7 +12,16 @@
  * - vault: a small robotic vault in the floor, its cells added one by one, a robot tending it and a
  *   cable up to a relay on the rim;
  * - claims: claims marked out on the ridges and in the craters round the pole, each lighting as it
- *   is filed; some fade when their milestones pass unmet, and the rest are worked.
+ *   is filed; some fade when their milestones pass unmet, and the rest are worked;
+ * - oxygen: plants on the sunlit rim taking in regolith and splitting the oxygen out of it, their
+ *   tanks filling one by one, the ice in the floor below;
+ *
+ * Two motifs stand on a sunlit plain instead, the site given in place of the crater (no crater is
+ * cut there, and the Sun is wherever the kind puts it):
+ *
+ * - refinery: regolith in, and ingots, glass and oxygen tanks out, each pile growing;
+ * - settlement: a base growing into a town of domes, farms, a plant and panels, supplies from
+ *   Earth tapering off as a loop through the town lights.
  *
  * Everything sits in the Moon group's frame, in lunar radii, drawn far larger than life.
  */
@@ -24,8 +33,27 @@ import { mix, ramp } from "./kit.ts";
 import { makeDots, makeFlow } from "./points.ts";
 import { makeRibbons, type RibbonLine } from "./ribbons.ts";
 
-export type PoleMotif = "ice" | "harvester" | "masts" | "vault" | "claims";
-export const POLE_MOTIFS: readonly PoleMotif[] = ["ice", "harvester", "masts", "vault", "claims"];
+export type PoleMotif =
+  | "ice"
+  | "harvester"
+  | "masts"
+  | "vault"
+  | "claims"
+  | "oxygen"
+  | "refinery"
+  | "settlement";
+export const POLE_MOTIFS: readonly PoleMotif[] = [
+  "ice",
+  "harvester",
+  "masts",
+  "vault",
+  "claims",
+  "oxygen",
+  "refinery",
+  "settlement",
+];
+/** The motifs set on a sunlit plain rather than in a crater at the pole. */
+export const PLAIN_MOTIFS: readonly PoleMotif[] = ["refinery", "settlement"];
 
 export interface PoleOptions {
   ctx: KindContext;
@@ -72,6 +100,21 @@ export function makePole(motif: PoleMotif, o: PoleOptions): Pole {
   const q = new T.Quaternion();
   const mat4 = new T.Matrix4();
   const Y = new T.Vector3(0, 1, 0);
+  /** A point on a plain site, in lunar radii: toward the Sun (the camera's side), across, and up. */
+  const xy = (u: number, v: number, lift = 0, out = new T.Vector3()) =>
+    out
+      .copy(C)
+      .addScaledVector(e1, u)
+      .addScaledVector(e2, v)
+      .normalize()
+      .multiplyScalar(1 + lift);
+  /** The turn about the local up (as `stand` makes it) that faces a part's +z along a direction. */
+  const facing = (p: THREE.Vector3, dir: THREE.Vector3) => {
+    const q0 = new T.Quaternion().setFromUnitVectors(Y, p.clone().normalize());
+    const z0 = new T.Vector3(0, 0, 1).applyQuaternion(q0);
+    const x0 = new T.Vector3(1, 0, 0).applyQuaternion(q0);
+    return Math.atan2(dir.dot(x0), dir.dot(z0));
+  };
   /** A transform standing on the ground at a point, turned about the local up. */
   const stand = (p: THREE.Vector3, size: [number, number, number], turn = 0) => {
     q.setFromUnitVectors(Y, p.clone().normalize());
@@ -475,6 +518,450 @@ export function makePole(motif: PoleMotif, o: PoleOptions): Pole {
       relayGrow.set(0, ramp(p, 0.15, 0.3));
       relayLamp.built.value = p;
       relayLamp.update(time, px);
+    };
+  } else if (motif === "oxygen") {
+    // Plants on the sunlit rim, each digging regolith beside it and feeding it to a reactor that
+    // glows as it splits the oxygen out of the rock; the oxygen is piped to a row of tanks that
+    // fill one by one, and tall panels face the Sun on the horizon. The floor below holds the ice.
+    const PLANTS = [
+      { x: 1.2, a: Math.PI * 0.9, born: -0.06 },
+      { x: 1.24, a: Math.PI * 1.13, born: 0.14 },
+      { x: 1.26, a: Math.PI * 0.68, born: 0.26 },
+    ];
+    focus = at(1.08, Math.PI * 0.92);
+    near = 0.03;
+    const TANKS = 6;
+    /** A point by a plant, in lunar radii: out from the crater, along the rim, and up. */
+    const by = (
+      k: (typeof PLANTS)[number],
+      out: number,
+      along: number,
+      lift: number,
+      to = new T.Vector3(),
+    ) => at(k.x + out / R, k.a + along / (k.x * R), lift, to);
+    const sunTurn = (k: (typeof PLANTS)[number]) => facing(at(k.x, k.a), e1);
+    const reactors = meshes(
+      s.box,
+      m.hull,
+      PLANTS.map((k) => stand(by(k, 0, 0, 0.0003), [0.0009, 0.0006, 0.0006], sunTurn(k))),
+    );
+    const reactorGrow = growable(T, reactors, -0.5);
+    const bins = meshes(
+      s.cyl,
+      m.dark,
+      PLANTS.map((k) => stand(by(k, 0.0002, -0.0009, 0.0004), [0.0004, 0.0008, 0.0004])),
+    );
+    const binGrow = growable(T, bins, -0.5);
+    const tanks = meshes(
+      s.ball,
+      m.tank,
+      PLANTS.flatMap((k) =>
+        Array.from({ length: TANKS }, (_, j) =>
+          stand(by(k, -0.0002, 0.0009 + j * 0.0008, 0.0003), [0.0006, 0.0006, 0.0006]),
+        ),
+      ),
+    );
+    const tankGrow = growable(T, tanks);
+    const panels = meshes(
+      s.box,
+      m.panel,
+      PLANTS.flatMap((k) =>
+        [-0.0004, 0.0006].map((v) =>
+          stand(by(k, 0.0012, v, 0.0008), [0.0008, 0.0014, 0.00004], sunTurn(k)),
+        ),
+      ),
+    );
+    const panelGrow = growable(T, panels, -0.5);
+    const glow = lamps(
+      PLANTS.map((k) => by(k, 0, 0, 0.0007)),
+      "#ff8a3a",
+      0.0006,
+      PLANTS.map(() => -1),
+    );
+    // A digger on a slow loop beside each plant, and the regolith it feeds to the bin.
+    const diggers = lamps(
+      PLANTS.map(() => new T.Vector3()),
+      "#ffd9a0",
+      0.0004,
+      PLANTS.map(() => -1),
+    );
+    const feeds = PLANTS.map((k, i) => {
+      const f = keep(
+        makeFlow(ctx, {
+          count: 50,
+          colour: "#b8a890",
+          colourB: "#e8dcc8",
+          size: 0.00012,
+          minPx: 1,
+          maxPx: 3,
+          rate: 0.1,
+          width: 0.0002,
+          seed: 941 + i,
+          gain: 1,
+        }),
+      );
+      f.from.copy(by(k, 0.0016, -0.0018, 0.0002));
+      f.to.copy(by(k, 0.0002, -0.0009, 0.0009));
+      f.bend.copy(C).multiplyScalar(0.0006);
+      parent.add(f.points);
+      return f;
+    });
+    // The oxygen, piped along the row of tanks as far as they have filled.
+    const pipes = keep(
+      makeRibbons(
+        ctx,
+        PLANTS.map((k) => ({
+          points: Array.from({ length: 10 }, (_, i) =>
+            by(k, -0.0002, 0.0003 + (i / 9) * (0.0006 + (TANKS - 1) * 0.0008), 0.00035),
+          ),
+        })),
+        { colour: "#cfe8ff", pulse: "#ffffff", width: 1.2, pulses: 3, speed: 0.5, base: 0.4 },
+      ),
+    );
+    parent.add(pipes.mesh);
+    // Ice in the floor, glinting faintly in the light off the walls.
+    const icePts: THREE.Vector3[] = [];
+    for (let i = 0; i < 60; i++) icePts.push(at(0.1 + 0.7 * r(), r() * Math.PI * 2, 0.0001));
+    const ice = lamps(
+      icePts,
+      "#e8f6ff",
+      0.00022,
+      icePts.map(() => -1),
+    );
+    ice.gain.value = 1.1;
+    const dv = new T.Vector3();
+    step = (time, p, px) => {
+      PLANTS.forEach((k, i) => {
+        const age = p - k.born;
+        reactorGrow.set(i, ramp(age, 0, 0.05));
+        binGrow.set(i, ramp(age, 0.01, 0.06));
+        for (let j = 0; j < 2; j++)
+          panelGrow.set(i * 2 + j, ramp(age, 0.02 + j * 0.02, 0.08 + j * 0.02));
+        glow.setOn(i, ramp(age, 0.05, 0.08) * (0.8 + 0.2 * Math.sin(time * 3 + i)));
+        const digging = ramp(age, 0.05, 0.09);
+        const th = time * 0.3 + i * 2;
+        by(k, 0.0016 + Math.cos(th) * 0.0004, -0.0018 + Math.sin(th) * 0.0004, 0.0002, dv);
+        diggers.move(i, dv.x, dv.y, dv.z);
+        diggers.setOn(i, digging);
+        const f = feeds[i] as (typeof feeds)[number];
+        f.on.value = digging;
+        f.update(time, px);
+        for (let j = 0; j < TANKS; j++)
+          tankGrow.set(i * TANKS + j, ramp(age, 0.07 + j * 0.05, 0.1 + j * 0.05));
+      });
+      glow.update(time, px);
+      diggers.update(time, px);
+      // Each plant's pipe reaches the tank filling now; the reveal is one for all, so it follows
+      // the first plant, and the later plants' pipes show once their first tank is in.
+      pipes.reveal.value = 0.08 + 0.94 * ramp(p - (PLANTS[0]?.born ?? 0), 0.07, 0.35);
+      pipes.built.value = 1;
+      pipes.update(time);
+      ice.update(time, px);
+    };
+  } else if (motif === "refinery") {
+    // A refinery on a sunlit plain: a digger feeds regolith up a conveyor into the hall, its
+    // furnaces glowing, and three lines carry out what it makes: metal cast into ingots, glass
+    // into panes, and oxygen into tanks, each pile growing as the story runs.
+    focus = xy(0.0006, 0, 0);
+    near = 0.019;
+    const turn = facing(C, e1);
+    meshes(s.box, m.hull, [stand(xy(0, 0, 0.0003), [0.0018, 0.0006, 0.0008], turn)]);
+    meshes(
+      s.cyl,
+      m.dark,
+      [-0.0005, 0.0005].map((v) => stand(xy(-0.0002, v, 0.00075), [0.00016, 0.0009, 0.00016])),
+    );
+    const fire = lamps(
+      [-0.0005, 0.0005].map((v) => xy(-0.0002, v, 0.0012)),
+      "#ff8a3a",
+      0.0005,
+      [-1, -1],
+    );
+    // The pit and its digger.
+    meshes(s.cyl, dim, [stand(xy(-0.0034, -0.003, 0), [0.0018, 0.00002, 0.0018])]);
+    const digger = lamps([new T.Vector3()], "#ffd9a0", 0.0004, [-1]);
+    const belt = (u0: number, v0: number, u1: number, v1: number) =>
+      Array.from({ length: 12 }, (_, i) => xy(mix(u0, u1, i / 11), mix(v0, v1, i / 11), 0.0001));
+    const intake = keep(
+      makeRibbons(ctx, [{ points: belt(-0.0028, -0.0025, -0.0004, -0.0005) }], {
+        colour: "#8d7f6c",
+        pulse: "#e8dcc8",
+        width: 1.3,
+        pulses: 4,
+        speed: 0.35,
+        base: 0.5,
+      }),
+    );
+    // Out of the front of the hall to each pile.
+    const outs = keep(
+      makeRibbons(
+        ctx,
+        [
+          { points: belt(0.0004, 0.0006, 0.0019, 0.0018), seed: 0.1 },
+          { points: belt(0.0004, 0, 0.002, -0.0002), seed: 0.4 },
+          { points: belt(0.0004, -0.0006, 0.0018, -0.0022), seed: 0.7 },
+        ],
+        { colour: "#cdbfa8", pulse: "#fff0d0", width: 1.2, pulses: 3, speed: 0.4, base: 0.4 },
+      ),
+    );
+    parent.add(intake.mesh, outs.mesh);
+    // Ingots stacked crosswise in three piles, panes standing in a rack, tanks in two rows.
+    const metal = bag.add(
+      new T.MeshStandardMaterial({ color: "#c0a888", metalness: 0.85, roughness: 0.35 }),
+    );
+    const glass = bag.add(
+      new T.MeshStandardMaterial({
+        color: "#a8d4ff",
+        metalness: 0.1,
+        roughness: 0.05,
+        transparent: true,
+        opacity: 0.6,
+        emissive: "#3a6a9a",
+        emissiveIntensity: 0.35,
+      }),
+    );
+    const ingotList: THREE.Matrix4[] = [];
+    for (let pile = 0; pile < 3; pile++)
+      for (let layer = 0; layer < 3; layer++)
+        for (let j = 0; j < 2; j++) {
+          const u = 0.0021 + (pile - 1) * 0.0007;
+          const v = 0.0019 + (layer % 2 ? (j - 0.5) * 0.00024 : 0);
+          const w = layer % 2 ? 0 : (j - 0.5) * 0.00024;
+          ingotList.push(
+            stand(
+              xy(u + w, v, 0.00008 + layer * 0.00014),
+              [0.0005, 0.00012, 0.00018],
+              turn + (layer % 2) * (Math.PI / 2),
+            ),
+          );
+        }
+    const ingots = meshes(s.box, metal, ingotList);
+    const ingotGrow = growable(T, ingots);
+    const PANES = 10;
+    const panes = meshes(
+      s.box,
+      glass,
+      Array.from({ length: PANES }, (_, i) =>
+        stand(xy(0.0023, -0.0012 + i * 0.00025, 0.00028), [0.00002, 0.0005, 0.0006], turn),
+      ),
+    );
+    const paneGrow = growable(T, panes, -0.5);
+    const TK = 8;
+    const tanks = meshes(
+      s.ball,
+      m.tank,
+      Array.from({ length: TK }, (_, i) =>
+        stand(
+          xy(0.0018 + (i % 2) * 0.0007, -0.0022 - Math.floor(i / 2) * 0.0007, 0.0003),
+          [0.0006, 0.0006, 0.0006],
+        ),
+      ),
+    );
+    const tankGrow = growable(T, tanks);
+    // The power: a field of panels behind, tilted flat to a high Sun.
+    const field: THREE.Matrix4[] = [];
+    for (let i = 0; i < 12; i++)
+      field.push(
+        stand(
+          xy(-0.0026 - (i % 3) * 0.0006, 0.0008 + Math.floor(i / 3) * 0.0007, 0.00005),
+          [0.0005, 0.00003, 0.0005],
+          turn,
+        ),
+      );
+    meshes(s.box, m.panel, field);
+    const dv = new T.Vector3();
+    step = (time, p, px) => {
+      fire.setOn(0, 0.85 + 0.15 * Math.sin(time * 3));
+      fire.setOn(1, 0.85 + 0.15 * Math.sin(time * 3.7 + 1));
+      fire.update(time, px);
+      const th = time * 0.3;
+      xy(-0.0034 + Math.cos(th) * 0.0005, -0.003 + Math.sin(th) * 0.0005, 0.0002, dv);
+      digger.move(0, dv.x, dv.y, dv.z);
+      digger.update(time, px);
+      intake.update(time);
+      outs.built.value = p + 0.03;
+      outs.update(time);
+      ingotList.forEach((_, i) => {
+        ingotGrow.set(i, ramp(p, 0.02 + i * 0.016, 0.04 + i * 0.016));
+      });
+      for (let i = 0; i < PANES; i++) paneGrow.set(i, ramp(p, 0.03 + i * 0.03, 0.06 + i * 0.03));
+      for (let i = 0; i < TK; i++) tankGrow.set(i, ramp(p, 0.02 + i * 0.038, 0.05 + i * 0.038));
+    };
+  } else if (motif === "settlement") {
+    // A base on a sunlit plain growing into a town: domes over farms and homes spread out from
+    // the first, tunnels joining each to the one before; a plant and a field of panels; landers
+    // bring supplies from Earth at first, fewer as the town grows, until they stop, and a loop
+    // through the outer domes lights as the town closes its own cycle of air, water and food.
+    focus = xy(0.0004, 0, 0);
+    near = 0.02;
+    const DOMES = 13;
+    const at2 = Array.from({ length: DOMES }, (_, i) => {
+      const a = i * 2.4;
+      const d = i === 0 ? 0 : 0.0012 + 0.00022 * i;
+      return {
+        u: Math.cos(a) * d,
+        v: Math.sin(a) * d,
+        rad: i === 0 ? 0.0008 : 0.0005 + (0.0002 * ((i * 7) % 3)) / 2,
+      };
+    });
+    const domeBorn = at2.map((_, i) => (i === 0 ? -1 : 0.02 + (i - 1) * 0.027));
+    const domeGeo = bag.add(new T.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2));
+    const glass = bag.add(
+      new T.MeshStandardMaterial({
+        color: "#bfe4ff",
+        metalness: 0,
+        roughness: 0.08,
+        transparent: true,
+        opacity: 0.4,
+        emissive: "#ffcf8a",
+        emissiveIntensity: 0.5,
+        depthWrite: false,
+      }),
+    );
+    const green = bag.add(
+      new T.MeshBasicMaterial({ color: new T.Color("#3fa84a").multiplyScalar(1.5) }),
+    );
+    const domes = meshes(
+      domeGeo,
+      glass,
+      at2.map((d) => stand(xy(d.u, d.v, 0), [d.rad, d.rad * 0.8, d.rad])),
+    );
+    domes.renderOrder = 2;
+    const domeGrow = growable(T, domes);
+    const fields = meshes(
+      s.cyl,
+      green,
+      at2.map((d) => stand(xy(d.u, d.v, 0.00003), [d.rad * 1.7, 0.00004, d.rad * 1.7])),
+    );
+    const fieldGrow = growable(T, fields);
+    // Tunnels: each dome to the nearest one built before it.
+    const tunnels = keep(
+      makeRibbons(
+        ctx,
+        at2.slice(1).map((d, k) => {
+          const i = k + 1;
+          let best = 0;
+          let bestD = Number.POSITIVE_INFINITY;
+          for (let j = 0; j < i; j++) {
+            const o = at2[j] as (typeof at2)[number];
+            const dd = Math.hypot(o.u - d.u, o.v - d.v);
+            if (dd < bestD) {
+              bestD = dd;
+              best = j;
+            }
+          }
+          const o = at2[best] as (typeof at2)[number];
+          return {
+            points: Array.from({ length: 6 }, (_, t) =>
+              xy(mix(o.u, d.u, t / 5), mix(o.v, d.v, t / 5), 0.00005),
+            ),
+            born: domeBorn[i],
+          };
+        }),
+        { colour: "#cdbfa8", pulse: accent, width: 1.1, pulses: 2, speed: 0.3, base: 0.5 },
+      ),
+    );
+    // The loop through the outer domes, in order round the town.
+    const outer = at2
+      .slice(DOMES - 7)
+      .map((d) => ({ ...d, a: Math.atan2(d.v, d.u) }))
+      .sort((x, y) => x.a - y.a);
+    const ring = keep(
+      makeRibbons(
+        ctx,
+        [
+          {
+            points: [...outer, outer[0] as (typeof outer)[number]].flatMap((d, i, all) => {
+              const n = all[i + 1];
+              if (!n) return [xy(d.u, d.v, 0.00008)];
+              return Array.from({ length: 5 }, (_, t) =>
+                xy(mix(d.u, n.u, t / 5), mix(d.v, n.v, t / 5), 0.00008),
+              );
+            }),
+            born: 0.3,
+          },
+        ],
+        { colour: "#7dffb0", pulse: "#ffffff", width: 1.5, pulses: 6, speed: 0.12, base: 0.5 },
+      ),
+    );
+    parent.add(tunnels.mesh, ring.mesh);
+    const domeLamps = lamps(
+      at2.map((d) => xy(d.u, d.v, d.rad * 0.85)),
+      "#ffe2a8",
+      0.0004,
+      domeBorn,
+    );
+    // A plant and a field of panels on one side, a landing pad on the other.
+    const plant = meshes(
+      s.ball,
+      m.tank,
+      [0, 1, 2].map((i) =>
+        stand(xy(0.0016, -0.0042 + i * 0.0006, 0.0003), [0.0005, 0.0005, 0.0005]),
+      ),
+    );
+    const plantGrow = growable(T, plant);
+    const turn = facing(C, e1);
+    const field: THREE.Matrix4[] = [];
+    for (let i = 0; i < 16; i++)
+      field.push(
+        stand(
+          xy(-0.0036 - (i % 4) * 0.0006, -0.0012 + Math.floor(i / 4) * 0.0007, 0.00005),
+          [0.0005, 0.00003, 0.0005],
+          turn,
+        ),
+      );
+    const panels = meshes(s.box, m.panel, field);
+    const panelGrow = growable(T, panels);
+    const pad = xy(0.0034, 0.0034, 0.00002);
+    meshes(s.cyl, m.dark, [stand(pad, [0.0011, 0.00002, 0.0011])]);
+    const padLamps = lamps(
+      [0, 1, 2, 3].map((i) =>
+        xy(0.0034 + Math.cos(i * 1.57) * 0.0005, 0.0034 + Math.sin(i * 1.57) * 0.0005, 0.00006),
+      ),
+      accent,
+      0.0003,
+      [-1, -1, -1, -1],
+    );
+    const supply = keep(
+      makeFlow(ctx, {
+        count: 60,
+        colour: "#fff2d8",
+        colourB: accent,
+        size: 0.0002,
+        minPx: 1.6,
+        maxPx: 5,
+        rate: 0.05,
+        width: 0.0003,
+        seed: 961,
+        packets: 3,
+        gain: 1.6,
+        accel: 0.6,
+      }),
+    );
+    supply.from.copy(xy(0.006, 0.009, 0.012));
+    supply.to.copy(pad);
+    supply.bend.copy(C).multiplyScalar(0.002);
+    parent.add(supply.points);
+    step = (time, p, px) => {
+      at2.forEach((_, i) => {
+        const age = p - (domeBorn[i] as number);
+        fieldGrow.set(i, ramp(age, 0, 0.02));
+        domeGrow.set(i, ramp(age, 0.01, 0.04));
+      });
+      tunnels.built.value = p;
+      tunnels.update(time);
+      domeLamps.built.value = p;
+      domeLamps.update(time, px);
+      ring.built.value = p;
+      ring.update(time);
+      for (let i = 0; i < 3; i++) plantGrow.set(i, ramp(p, 0.08 + i * 0.04, 0.12 + i * 0.04));
+      for (let i = 0; i < 16; i++)
+        panelGrow.set(i, i < 4 ? 1 : ramp(p, 0.04 + i * 0.016, 0.07 + i * 0.016));
+      padLamps.update(time, px);
+      // Supplies from Earth: steady at first, then fewer, then none.
+      supply.on.value = 1 - ramp(p, 0.3, 0.44);
+      supply.share.value = 1 - 0.7 * ramp(p, 0.12, 0.3);
+      supply.update(time, px);
     };
   } else {
     // Claims round the pole, the first on the crater's rim and floor, then outward. Each is filed
