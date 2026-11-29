@@ -277,9 +277,9 @@ au:
   value: 1.495978707e11
   unit: m
   year: 2012
-  source: https://www.iau.org/static/resolutions/IAU2012_English.pdf
-  quote: "149 597 870 700 metres"
-  note: IAU 2012 Resolution B2 fixes it exactly.
+  source: https://web.archive.org/web/20250317125253/https://www.iau.org/static/resolutions/IAU2012_English.pdf
+  quote: "a conventional unit of length equal to 149 597 870 700 m exactly"
+  note: IAU 2012 Resolution B2. The IAU's own link to it broke when its site moved; this is the Internet Archive's copy of the same PDF.
 mercury-mass:
   label: Mercury's mass
   value: 3.301e23
