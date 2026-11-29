@@ -701,7 +701,12 @@ const orbit: Kind = (ctx) => {
   // Keep every azimuth on the same turn as the first, so the camera never swings the long way.
   for (const k of shots) while (k.az - az0 > Math.PI) k.az -= Math.PI * 2;
   for (const k of shots) while (az0 - k.az > Math.PI) k.az += Math.PI * 2;
-  const pose = shotPath(T, shots);
+  // With the film line the subject is the finished ring: its story plays out over nine tenths, the
+  // last collectors in and the camera arrived, and rests on the ring for the last tenth.
+  const span = motif === "film" ? 0.9 : 1;
+  const story = (p: number) => Math.min(1, p / span);
+  const path = shotPath(T, shots);
+  const pose = (p: number) => path(story(p));
 
   // --- Debris: dead satellites, spent stages and fragments in the busiest bands -------------------
   // Most of it sits low, round 700 to 900 km, on every inclination. The cloud thins as the story
@@ -872,7 +877,8 @@ const orbit: Kind = (ctx) => {
     view: pose(0),
     beats: storyBeats(ctx),
     pose,
-    update(time, _dt, p) {
+    update(time, _dt, raw) {
+      const p = story(raw);
       const et = time * 0.3;
       earth.update(et, camera);
       spin.rotation.y = et * 0.05;
