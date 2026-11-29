@@ -40,4 +40,4 @@ inventions: [noon-beam-launcher, balanced-rotovator]
 scene:
   kind: launch
   focus: Reusable rockets leaving Earth one after another, as often as aircraft take off.
-  params: { method: rocket, cadence: 0.8, world: earth }
+  params: { method: rocket, cadence: 0.8, world: earth, land: true }

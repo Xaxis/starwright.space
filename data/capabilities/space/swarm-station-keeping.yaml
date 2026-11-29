@@ -37,4 +37,4 @@ inventions: [homing-petals]
 scene:
   kind: swarm
   focus: The near-closed swarm in ordered shells, each collector trimming its own orbit with light.
-  params: { built: 0.9, radiusAu: 0.6 }
+  params: { built: 0.9, radiusAu: 0.6, shells: 4 }

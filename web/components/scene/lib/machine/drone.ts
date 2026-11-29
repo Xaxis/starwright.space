@@ -4,7 +4,7 @@
  * skids, navigation lights and a parcel held underneath. The fleet is a swarm filling the sky.
  */
 import type * as THREE from "three";
-import { type Kit, type Model, ramp } from "./kit.ts";
+import { type Kit, type Model, phase, ramp } from "./kit.ts";
 
 const HOVER = 2.6;
 const REACH = 0.82;
@@ -103,6 +103,8 @@ export default function drone(kit: Kit): Model {
   kit.mesh(kit.box(0.36, 0.2, 0.3, 0.015), kit.std({ color: "#b48a58", roughness: 0.85 }), parcel);
   kit.mesh(kit.box(0.37, 0.205, 0.04), kit.std({ color: "#d9d2c3", roughness: 0.7 }), parcel);
   kit.part(parcel, [0, -1.2, 0], [0, 0.6, 0], 4.5);
+  // The propellers' angle runs on a clock, so spinning up never makes them jump when scrubbed.
+  const whirl = phase();
 
   return {
     root,
@@ -125,9 +127,9 @@ export default function drone(kit: Kit): Model {
       body.position.y = HOVER + 0.06 * Math.sin(t * 1.3) * run + 0.2 * ramp(p, 0.15, 0.35);
       body.rotation.z = 0.04 * Math.sin(t * 0.9) * run;
       body.rotation.x = 0.03 * Math.sin(t * 0.7 + 1) * run;
-      props.forEach((pr, i) => {
-        pr.rotation.y = (i % 2 ? 1 : -1) * (time * 28 * run + p * 50 + i);
-      });
+      const w = whirl(time, 28 * run) + p * 50;
+      for (let i = 0; i < props.length; i++)
+        (props[i] as THREE.Group).rotation.y = (i % 2 ? 1 : -1) * (w + i);
       blurMat.opacity = 0.03 + 0.09 * run;
     },
   };

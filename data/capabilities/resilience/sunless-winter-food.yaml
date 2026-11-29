@@ -41,4 +41,4 @@ inventions: [winter-larder]
 scene:
   kind: field
   focus: Fermenter tanks on a dim plain, making food while the sky is grey.
-  params: { unit: tank, count: 400, terrain: plain }
+  params: { unit: tank, count: 400, terrain: plain, sky: grey }

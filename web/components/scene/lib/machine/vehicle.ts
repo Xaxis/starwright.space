@@ -1,11 +1,12 @@
 /**
  * An electric hauler on six wheels: a chassis on rocker-bogie suspension, a cab with a dark
- * windscreen, headlights and a beacon mast, a solar roof, and an ore bin with its load. The
- * wheels turn as it drives. The fleet is a working fleet spread across the plain.
+ * windscreen, headlights and a beacon mast, a solar roof, and an ore bin with its load. Once it
+ * runs it shuttles to and fro, its wheels rolling exactly as far as it travels. The fleet is a
+ * working fleet spread across the plain, parked.
  */
 import type * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { Kit, Model } from "./kit.ts";
+import { type Kit, type Model, phase, ramp } from "./kit.ts";
 
 const R = 0.44;
 const TRACK = 0.98;
@@ -49,7 +50,6 @@ export default function vehicle(kit: Kit): Model {
     for (const s of [-1, 1]) {
       const w = kit.group(root, [x, R, s * TRACK]);
       const spin = kit.group(w);
-      kit.spinner(spin, "z");
       kit.mesh(wheelGeo, m.rubber, spin);
       kit.mesh(hubGeo, m.steel, spin);
       kit.mesh(kit.keep(new T.TorusGeometry(0.2, 0.018, 6, 24)), m.strip, spin, [0, 0, s * 0.18]);
@@ -97,7 +97,7 @@ export default function vehicle(kit: Kit): Model {
   kit.mesh(kit.cyl(0.02, 0.02, 0.6, 8), m.steel, cab, [-0.35, 1.04, -0.55]);
   kit.mesh(new T.SphereGeometry(0.05, 10, 8), m.accent, cab, [-0.35, 1.36, -0.55]);
   kit.solo(kit.glow(kit.accent.clone().multiplyScalar(1.5), 0.6, cab, [-0.35, 1.36, -0.55], 0.8));
-  kit.part(cab, [0.6, 1.3, 0], [0, 0.4, 0], 4);
+  kit.part(cab, [0.5, 0.75, 0], [0, 0.4, 0], 4);
 
   // The ore bin and its load.
   const bin = kit.group(root, [-0.55, R + 0.67, 0]);
@@ -112,7 +112,7 @@ export default function vehicle(kit: Kit): Model {
     kit.mesh(kit.box(0.06, 0.62, 1.46, 0.02), wall, bin, [s * 0.92, 0.34, 0]);
   }
   kit.mesh(kit.box(1.92, 0.04, 0.08), m.dark, bin, [0, 0.66, 0.7]);
-  kit.part(bin, [-0.8, 1.5, 0], [0, -0.3, 0], 5);
+  kit.part(bin, [-0.5, 0.75, 0], [0, -0.3, 0], 5);
   const ore = kit.group(bin);
   const rock = kit.std({ color: "#4a4038", roughness: 0.95, flatShading: true });
   const lump = kit.keep(new T.IcosahedronGeometry(0.2, 0));
@@ -127,7 +127,14 @@ export default function vehicle(kit: Kit): Model {
     );
     l.scale.setScalar(0.7 + r() * 0.8);
   }
-  kit.part(ore, [0, 2.4, 0], [0, 1, 0], 6);
+  kit.part(ore, [0, 0.7, 0], [0, 1, 0], 6);
+  // Everything moves together as it drives. The copies stay parked: only the machine itself is
+  // watched close enough for a shuttle to read, and moving hundreds of copies would cost a frame.
+  const rover = new T.Group();
+  for (const c of [...root.children]) rover.add(c);
+  root.add(rover);
+  // Its shuttle runs on a clock, so pulling away never makes it jump when scrubbed.
+  const drive = phase();
 
   return {
     root,
@@ -138,7 +145,12 @@ export default function vehicle(kit: Kit): Model {
     lookFar: 0.2,
     layout: { kind: "grid", spacing: [7.5, 6.5], count: 520, jitter: 0.35, yaw: 0.6 },
     update(time, _dt, run, p) {
-      const a = -(time * 2.2 * kit.speed * run + p * 8);
+      // It sets off once the last part has landed, so the outline drawn for each part stays true.
+      const go = ramp(p, 0.24, 0.45);
+      const travel = 0.55 * go * Math.sin(drive(time, 0.35 * kit.speed * run) + p * 2.5);
+      rover.position.x = travel;
+      // Rolling without slipping: the wheels turn through the distance travelled over their radius.
+      const a = -travel / R;
       for (const w of wheels) w.rotation.z = a;
     },
   };

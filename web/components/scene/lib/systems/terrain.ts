@@ -3,7 +3,10 @@
  * glacier, grey regolith or a city's lit grid. One disc reaches from under the camera to far past
  * the horizon, its rings spaced in powers so it is fine close up and coarse far away. Inside the
  * built area it stays flat (things stand on y = 0); beyond it, hills or dunes rise. Detail fades by
- * each pixel's footprint, so ripples a metre apart vanish cleanly from a kilometre up.
+ * each pixel's footprint, so ripples a metre apart vanish cleanly from a kilometre up. Where there
+ * is air, the wind moves something: sand off the dunes, gusts across the crops, snow over the ice.
+ * Farmland can instead be grazed pasture that gives way to meadow behind a front the kind moves
+ * (land a field has freed), and its crops can wither under a dimmed Sun.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -49,6 +52,9 @@ uniform vec3 cAccent;
 uniform vec3 uCam;
 uniform float uTime;
 uniform float uFlat;
+uniform float uHeal;
+uniform vec3 uSite;
+uniform float uWither;
 uniform float fogNear;
 uniform float fogFar;
 varying vec3 vWorld;
@@ -70,6 +76,10 @@ float height(vec2 p, float foot) {
 vec3 albedo(vec2 p, float h, float foot) {
   vec3 a = mix(vec3(0.36, 0.22, 0.13), vec3(0.56, 0.38, 0.23), smoothstep(0.5, 6.0, h));
   a *= 0.88 + 0.24 * n2(p / 40.0, 5.0);
+  // Sand blowing off the crests: pale streaks drifting downwind at a few metres a second.
+  vec2 w = p - vec2(4.0, 1.5) * uTime;
+  float drift = smoothstep(0.55, 0.9, n2(vec2(w.x / 18.0, w.y / 5.0), 10.0 + uTime * 0.05));
+  a *= 1.0 + 0.16 * drift * smoothstep(1.5, 5.0, h) * keep(4.0, foot);
   return a;
 }
 #elif defined(T_SEA)
@@ -101,16 +111,42 @@ vec3 albedo(vec2 p, float h, float foot) {
   vec2 q = p + vec2(n2(p / 500.0, 3.0), n2(p / 500.0, 4.0)) * 120.0;
   vec2 cell = floor(q / 240.0);
   float pick = hash13(vec3(cell, 7.0));
+  vec2 f = fract(q / 240.0);
+#ifdef T_PASTURE
+  // Grazed pasture: each field an even, close-cropped green, with a track worn inside its hedge.
+  vec3 a = mix(vec3(0.19, 0.29, 0.1), vec3(0.27, 0.33, 0.13), pick);
+  a = mix(a, vec3(0.22, 0.27, 0.12), n2(p / 700.0, 8.0) * 0.6);
+  float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+  float track = smoothstep(0.022, 0.03, edge) * (1.0 - smoothstep(0.04, 0.055, edge));
+  a *= 1.0 - 0.14 * track * keep(8.0, foot);
+  // Behind the front (uSite: its centre and radius) the land freed from grazing grows back: rough
+  // meadow, darker clumps of scrub through it, each giving way to its average once it is smaller
+  // than a pixel.
+  float r = length(p - uSite.xy) + (n2(p / 80.0, 13.0) - 0.5) * 80.0;
+  float freed = 1.0 - smoothstep(uSite.z - 30.0, uSite.z + 30.0, r);
+  float tuft = mix(0.5, n2(p / 11.0, 15.0), keep(11.0, foot));
+  vec3 meadow = mix(vec3(0.12, 0.19, 0.07), vec3(0.24, 0.25, 0.11), tuft);
+  float scrub = mix(0.2, smoothstep(0.6, 0.72, n2(p / 16.0, 16.0)), keep(16.0, foot));
+  meadow = mix(meadow, vec3(0.05, 0.09, 0.035), scrub * 0.8);
+  a = mix(a, meadow, freed);
+#else
   vec3 a = mix(vec3(0.16, 0.24, 0.09), vec3(0.34, 0.31, 0.15), pick);
   a = mix(a, vec3(0.2, 0.16, 0.1), step(0.8, pick));
   a = mix(a, vec3(0.22, 0.27, 0.12), n2(p / 700.0, 8.0) * 0.6);
   // Crop rows, then hedges at each field's edge.
-  vec2 f = fract(q / 240.0);
   float rows = 0.5 + 0.5 * sin((step(0.5, hash13(vec3(cell, 9.0))) > 0.5 ? q.x : q.y) * 1.3);
   a *= 0.86 + 0.18 * rows * keep(5.0, foot);
+#endif
   float hedge = 1.0 - smoothstep(0.0, 0.025, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
   a = mix(a, vec3(0.07, 0.11, 0.05), hedge * 0.8 * keep(20.0, foot));
   a *= 0.85 + 0.3 * n2(p / 18.0, 5.0);
+  // Gusts running across the crops: where the wind bends them they show their paler undersides.
+  vec2 w = p - vec2(6.0, 2.5) * uTime;
+  float gust = n2(w / vec2(70.0, 40.0), 11.0 + uTime * 0.03);
+  a *= 1.0 + 0.14 * (smoothstep(0.45, 0.85, gust) - 0.3) * keep(12.0, foot);
+  // Under a dimmed Sun the crops fail: green fades to straw and the hedges to grey.
+  float lum = dot(a, vec3(0.3, 0.59, 0.11));
+  a = mix(a, vec3(lum * 1.12, lum, lum * 0.8), uWither * 0.85);
   return a;
 }
 #elif defined(T_ICE)
@@ -126,8 +162,13 @@ vec3 albedo(vec2 p, float h, float foot) {
   float lane = floor(q.x / 17.0);
   float seg = smoothstep(0.5, 0.62, n2(vec2(lane * 7.13, p.y / 28.0), 9.0));
   float cr = abs(fract(q.x / 17.0) - 0.5);
-  float crack = (1.0 - smoothstep(0.0, 0.02 + foot / 17.0, cr)) * band * seg;
-  a = mix(a, vec3(0.05, 0.16, 0.32), crack * 0.9 * keep(6.0, foot));
+  // As the ice is held and slows (uHeal), its crevasses narrow and fill with snow.
+  float crack = (1.0 - smoothstep(0.0, 0.02 * (1.0 - 0.6 * uHeal) + foot / 17.0, cr)) * band * seg;
+  a = mix(a, vec3(0.05, 0.16, 0.32), crack * 0.9 * (1.0 - 0.75 * uHeal) * keep(6.0, foot));
+  // Spindrift: snow streaming low over the ice in long thin ribbons.
+  vec2 w = p - vec2(7.0, 1.0) * uTime;
+  float drift = smoothstep(0.6, 0.92, n2(vec2(w.x / 30.0, w.y / 4.0), 12.0 + uTime * 0.04));
+  a += vec3(0.06, 0.07, 0.08) * drift * keep(3.0, foot);
   return a;
 }
 #elif defined(T_REGOLITH)
@@ -153,7 +194,8 @@ vec3 albedo(vec2 p, float h, float foot) {
   return vec3(g, g * 0.97, g * 0.93);
 }
 #elif defined(T_FLOOR)
-// A dark floor with a faint grid in the accent: a workshop, a lab, the bottom of a dish.
+// A dark floor with a faint grid in the accent and a pool of light over the built area: a workshop,
+// a lab, the bottom of a dish.
 float height(vec2 p, float foot) { return 0.0; }
 vec3 albedo(vec2 p, float h, float foot) {
   return cGround * 2.5 * (0.8 + 0.4 * n2(p / 7.0, 1.0));
@@ -163,41 +205,58 @@ vec3 floorGlow(vec2 p, float foot) {
   vec2 g2 = abs(fract(p / 20.0 + 0.5) - 0.5) * 20.0;
   float l1 = 1.0 - smoothstep(0.0, 0.025 + foot * 0.8, min(g1.x, g1.y));
   float l2 = 1.0 - smoothstep(0.0, 0.05 + foot * 0.8, min(g2.x, g2.y));
-  return cAccent * (l1 * 0.04 * keep(2.0, foot) + l2 * 0.1 * keep(20.0, foot) + 0.004);
+  // A pool of work light over the built area, fading into the dark room beyond it.
+  float r = length(p) / max(uFlat, 1.0);
+  float pool = exp(-r * r * 1.6);
+  return cAccent * (l1 * 0.04 * keep(2.0, foot) + l2 * 0.1 * keep(20.0, foot) + 0.004)
+    + (vec3(0.03, 0.034, 0.042) + cAccent * 0.008) * pool;
 }
 #else
-// The city: blocks of dark roofs and lit windows between streets, with traffic.
+// The city: blocks of dark roofs and lit windows between streets, with traffic. Every pattern gives
+// way to its average as it shrinks below a pixel, so the city glows steadily under a moving camera
+// instead of sparkling.
 float height(vec2 p, float foot) { return 0.0; }
-float street(vec2 p, float period, float w) {
+float street(vec2 p, float period, float w, float foot) {
   vec2 f = abs(fract(p / period + 0.5) - 0.5) * period;
-  return 1.0 - smoothstep(w * 0.5, w * 0.5 + 0.6, min(f.x, f.y));
+  float s = 1.0 - smoothstep(w * 0.5 - foot * 0.5, w * 0.5 + 0.6 + foot * 0.5, min(f.x, f.y));
+  float share = 1.0 - (1.0 - w / period) * (1.0 - w / period);
+  return mix(share, s, keep(w * 2.0, foot));
 }
 vec3 albedo(vec2 p, float h, float foot) {
-  float block = hash13(vec3(floor(p / 40.0), 1.0));
+  float block = mix(0.5, hash13(vec3(floor(p / 40.0), 1.0)), keep(40.0, foot));
   vec3 a = vec3(0.05, 0.05, 0.06) * (0.7 + 0.6 * block);
-  float s = max(street(p, 160.0, 14.0), street(p, 40.0, 6.0) * 0.8);
+  float s = max(street(p, 160.0, 14.0, foot), street(p, 40.0, 6.0, foot) * 0.8);
   a = mix(a, vec3(0.025, 0.025, 0.03), s);
   return a;
 }
 vec3 cityGlow(vec2 p, float foot) {
   vec3 warm = vec3(1.0, 0.66, 0.32);
   vec3 c = vec3(0.0);
-  float streets = max(street(p, 160.0, 14.0), street(p, 40.0, 6.0));
-  // Windows: small warm dots on the roofs, a share of them lit; far away, their average.
+  float streets = max(street(p, 160.0, 14.0, foot), street(p, 40.0, 6.0, foot));
+  // Windows: small warm dots on the roofs, a share of them lit. Each dot gives way to its cell's
+  // average once it is smaller than a pixel, and each cell to the district's once cells are, so a
+  // moving camera sees a steady glow rather than sparkle.
   vec2 w = floor(p / 5.0);
-  float lit = step(0.86, hash13(vec3(w, 3.0))) * (1.0 - streets);
+  float lit = step(0.86, hash13(vec3(w, 3.0)));
   float dot1 = 1.0 - smoothstep(0.1, 0.28, length(fract(p / 5.0) - 0.5));
-  c += warm * lit * mix(0.02, dot1 * 0.5, keep(10.0, foot));
-  // Lamps every 30 metres down both sides of the avenues, each with its pool of light.
+  float win = mix(lit * 0.06, lit * dot1 * 0.5, keep(1.2, foot));
+  win = mix(0.14 * 0.06, win, keep(8.0, foot));
+  c += warm * win * (1.0 - streets);
+  // Lamps every 30 metres down both sides of the avenues, each with its pool of light. A lamp
+  // smaller than a pixel spreads to the pixel's size with the same total light; far off, the
+  // lamps become their average over the district.
   vec2 g = abs(fract(p / 160.0 + 0.5) - 0.5) * 160.0;
   vec2 along = abs(fract(p / 30.0 + 0.5) - 0.5) * 30.0;
   float dv = length(vec2(abs(g.x - 6.0), along.y));
   float dh = length(vec2(abs(g.y - 6.0), along.x));
   float d = min(dv, dh);
-  c += warm * (exp(-d * d / 0.8) * 2.5 * keep(6.0, foot) + exp(-d * d / 40.0) * 0.18);
-  c += warm * 0.012 * street(p, 40.0, 6.0);
+  float f2 = foot * foot;
+  float lamps = exp(-d * d / (0.8 + f2)) * 2.5 * 0.8 / (0.8 + f2)
+    + exp(-d * d / (40.0 + f2)) * 0.18 * 40.0 / (40.0 + f2);
+  c += warm * mix(0.024, lamps, keep(60.0, foot));
+  c += warm * 0.012 * street(p, 40.0, 6.0, foot);
   // Traffic: lights moving along the avenues, white one way and red the other.
-  float major = street(p, 160.0, 14.0);
+  float major = street(p, 160.0, 14.0, foot);
   vec2 f = fract(p / 160.0 + 0.5) - 0.5;
   float run = abs(f.x) < abs(f.y) ? p.y : p.x;
   float side = abs(f.x) < abs(f.y) ? sign(f.x) : sign(f.y);
@@ -261,15 +320,31 @@ void main() {
 
 export interface Terrain {
   mesh: THREE.Mesh;
-  update(time: number, camera: THREE.Camera): void;
+  /** heal: 0 to 1, how far a glacier's crevasses have closed (ice only). */
+  update(time: number, camera: THREE.Camera, heal?: number): void;
+  /** Where pasture's front stands: its centre and radius, metres (pasture only). */
+  site(x: number, z: number, radius: number): void;
   dispose(): void;
+}
+
+export interface TerrainOptions {
+  /** Plain only: grazed pasture instead of crops, turning to meadow inside the site's front. */
+  pasture?: boolean;
+  /** Plain only: 0 to 1, how far the crops have failed. */
+  wither?: number;
 }
 
 /**
  * A ground disc. flat: the radius, in metres, inside which it stays level (the built area). The
  * scene's fog (from lightFromSky) is read each frame so the ground fades to the same horizon.
  */
-export function makeTerrain(ctx: KindContext, name: TerrainName, sky: Sky, flat: number): Terrain {
+export function makeTerrain(
+  ctx: KindContext,
+  name: TerrainName,
+  sky: Sky,
+  flat: number,
+  opts: TerrainOptions = {},
+): Terrain {
   const T = ctx.three;
   // Rings from half a metre to a thousand kilometres, each a fixed ratio wider than the last.
   const rings = ctx.detail < 1 ? 90 : 130;
@@ -311,6 +386,9 @@ export function makeTerrain(ctx: KindContext, name: TerrainName, sky: Sky, flat:
     uCam: { value: new T.Vector3() },
     uTime: { value: 0 },
     uFlat: { value: flat },
+    uHeal: { value: 0 },
+    uSite: { value: new T.Vector3() },
+    uWither: { value: opts.wither ?? 0 },
     fogNear: { value: 1000 },
     fogFar: { value: 10000 },
   };
@@ -318,20 +396,27 @@ export function makeTerrain(ctx: KindContext, name: TerrainName, sky: Sky, flat:
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms,
-    defines: { [`T_${name.toUpperCase()}`]: "" },
+    defines: {
+      [`T_${name.toUpperCase()}`]: "",
+      ...(opts.pasture && name === "plain" ? { T_PASTURE: "" } : {}),
+    },
   });
   const mesh = new T.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -5;
   return {
     mesh,
-    update(time, camera) {
+    update(time, camera, heal = 0) {
       uniforms.uTime.value = time;
+      uniforms.uHeal.value = heal;
       camera.getWorldPosition(uniforms.uCam.value);
       if (fog) {
         uniforms.fogNear.value = fog.near;
         uniforms.fogFar.value = fog.far;
       }
+    },
+    site(x, z, radius) {
+      uniforms.uSite.value.set(x, z, radius);
     },
     dispose() {
       geo.dispose();

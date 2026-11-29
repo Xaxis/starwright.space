@@ -46,8 +46,22 @@ export interface Look {
   lights?: boolean;
   /** How much the lights flicker, 0 to 1. */
   flicker?: number;
-  /** Turning parts: rotor blades, fans. */
-  spin?: { pivot: [number, number, number]; axis: "x" | "y" | "z"; speed: number };
+  /**
+   * Turning parts: rotor blades, fans. They turn with the scene's time, or with clock when given
+   * (a wind farm's rotors, which speed up in gusts).
+   */
+  spin?: {
+    pivot: [number, number, number];
+    axis: "x" | "y" | "z";
+    speed: number;
+    clock?: { value: number };
+  };
+  /**
+   * A level that rises on clock between lo and hi (local heights, metres), each copy at its own
+   * pace and phase, then drains quickly and starts again: a tank's sight glass. The emissive
+   * shows below the level, brightest at its surface.
+   */
+  fill?: { clock: { value: number }; lo: number; hi: number };
   /** Gentle bobbing on water, metres. */
   bob?: number;
   /** How strongly a copy glows while it is being built. */
@@ -63,11 +77,14 @@ attribute vec2 aGrow;
 attribute float aSeed;
 uniform float uBuilt;
 uniform float uTime;
+uniform float uSpin;
+uniform float uFill;
 varying float vBuilding;
 varying float vLit;
 varying float vSeed;
 varying float vLocalY;
 varying float vCut;
+varying float vFill;
 vec3 gSpin(vec3 v, float a) {
   float c = cos(a), s = sin(a);
 #if defined(SPIN_X)
@@ -84,7 +101,7 @@ const NORMAL_V = /* glsl */ `
 vec3 objectNormal = vec3(normal);
 float gOn = smoothstep(aGrow.x, aGrow.x + aGrow.y, uBuilt);
 #ifdef GROW_SPIN
-float gAng = uTime * SPIN_SPEED + aSeed * 6.2832;
+float gAng = uSpin * SPIN_SPEED + aSeed * 6.2832;
 objectNormal = gSpin(objectNormal, gAng);
 #endif
 #ifdef USE_TANGENT
@@ -119,6 +136,13 @@ transformed.y += sin(uTime * 0.9 + gAt.x * 0.07 + gAt.z * 0.05) * GROW_BOB;
 vBuilding = gOn * (1.0 - gOn) * 4.0;
 vLit = smoothstep(aGrow.x + aGrow.y, aGrow.x + aGrow.y * 1.6 + 1e-4, uBuilt);
 vSeed = aSeed;
+#ifdef GROW_FILL
+// Fills over most of a cycle, then is harvested in the last seventh of it.
+float gCyc = fract(uFill * (0.8 + 0.4 * aSeed) + aSeed * 7.31);
+vFill = mix(FILL_LO, FILL_HI, gCyc < 0.86 ? gCyc / 0.86 : 1.0 - smoothstep(0.86, 1.0, gCyc));
+#else
+vFill = 0.0;
+#endif
 `;
 
 const HEAD_F = /* glsl */ `
@@ -129,6 +153,7 @@ varying float vLit;
 varying float vSeed;
 varying float vLocalY;
 varying float vCut;
+varying float vFill;
 `;
 
 const CLIP_F = /* glsl */ `
@@ -140,6 +165,12 @@ const EMISSIVE_F = /* glsl */ `
 #include <emissivemap_fragment>
 #ifdef GROW_LIGHTS
 totalEmissiveRadiance *= vLit * (1.0 - GROW_FLICKER * (0.5 + 0.5 * sin(uTime * (1.1 + vSeed * 2.3) + vSeed * 40.0)));
+#endif
+#ifdef GROW_FILL
+float gBelow = 1.0 - smoothstep(vFill - 0.08, vFill + 0.08, vLocalY);
+float gDepth = (vLocalY - vFill) / 0.2;
+float gTop = exp(-gDepth * gDepth);
+totalEmissiveRadiance *= gBelow * 0.7 + gTop * 1.3;
 #endif
 #ifdef GROW_PRINT
 float gLayer = 1.0 - smoothstep(0.0, GROW_PRINT * 0.05 + 0.04, vCut - vLocalY);
@@ -183,10 +214,17 @@ export function growMaterial(
     defines.SPIN_SPEED = look.spin.speed.toFixed(4);
     defines.SPIN_PIVOT = `vec3(${look.spin.pivot.map((v) => v.toFixed(3)).join(",")})`;
   }
+  if (look.fill) {
+    defines.GROW_FILL = "";
+    defines.FILL_LO = look.fill.lo.toFixed(3);
+    defines.FILL_HI = look.fill.hi.toFixed(3);
+  }
   mat.defines = defines;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBuilt = clock.uBuilt;
     shader.uniforms.uTime = clock.uTime;
+    shader.uniforms.uSpin = look.spin?.clock ?? clock.uTime;
+    shader.uniforms.uFill = look.fill?.clock ?? { value: 0 };
     shader.uniforms.cBuild = clock.cBuild;
     shader.vertexShader = `${HEAD_V}\n${shader.vertexShader}`
       .replace("#include <beginnormal_vertex>", NORMAL_V)

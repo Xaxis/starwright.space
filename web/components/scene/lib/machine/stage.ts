@@ -40,7 +40,7 @@ void main() {
   float up = pow(clamp(d.y, 0.0, 1.0), 0.42);
   vec3 c = mix(cHorizon, cZenith, up);
   float s = max(dot(d, normalize(uSun)), 0.0);
-  c += cGlow * (pow(s, 5.0) * 0.8 + pow(s, 60.0) * 1.5) * (1.0 - up * 0.6);
+  c += cGlow * (pow(max(s, 0.0), 5.0) * 0.8 + pow(max(s, 0.0), 60.0) * 1.5) * (1.0 - up * 0.6);
   // A band of brighter air just above the horizon.
   c += cGlow * 0.18 * exp(-abs(d.y) * 18.0);
   float star = step(0.9975, hash13(floor(d * 520.0))) * smoothstep(0.15, 0.6, d.y) * uStars;

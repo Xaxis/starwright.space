@@ -199,9 +199,9 @@ earth-land-area:
   label: Earth's land area
   value: 1.4894e14
   unit: m2
-  year: 2025
-  source: https://en.wikipedia.org/wiki/Earth
-  quote: "148,940,000 km2"
+  year: 2006
+  source: http://www.physicalgeography.net/fundamentals/8o.html
+  quote: "148,940,000"
 co2-doubling-forcing:
   label: The warming push of doubling the air's CO2
   value: 3.93
@@ -312,9 +312,9 @@ asteroid-belt-mass:
   value: 2.39e21
   unit: kg
   year: 2018
-  source: https://en.wikipedia.org/wiki/Asteroid_belt
-  quote: "The total mass of the asteroid belt is estimated to be 2.39×10^21 kg, which is 3% of the mass of the Moon."
-  note: Pitjeva and Pitjev 2018, Astronomy Letters 44, 554.
+  source: https://arxiv.org/abs/1811.05191
+  quote: "Our mass estimate for the main asteroid belt is (4.008 ± 0.029)·10^-4 m⊕ (3σ)."
+  note: Pitjeva and Pitjev 2018, Astronomy Letters 44, 554. The paper gives the mass in Earth masses; the value here is that mass in kilograms.
 
 # --- Precedents for space industry ----------------------------------------------------------------
 nasa-1980-seed-mass:
@@ -361,7 +361,7 @@ ikaros-density:
   year: 2010
   source: https://en.wikipedia.org/wiki/IKAROS
   quote: "The polyimide sheet had a mass of about 10 grams per square metre"
-  note: JAXA's 2010 sail, 7.5 µm polyimide with thin-film solar cells, the first to fly between planets.
+  note: JAXA's 2010 sail, 7.5 µm polyimide with thin-film solar cells, the first to fly between planets. The mission's own paper (Mori and others 2010, doi:10.2322/tastj.8.to_4_25, figure 12) puts the membrane at 1.643 kg over 154.28 m2, about 10.6 grams per square metre.
 
 # --- Physics --------------------------------------------------------------------------------------
 stefan-boltzmann:

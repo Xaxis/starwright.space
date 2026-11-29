@@ -9,11 +9,18 @@
  * - ice: sea ice and caps spreading back from the poles;
  * - green: dry and cleared land turning to forest and grassland;
  * - rings: an orbital ring of industry over the equator, its arc built round, tethered to the ground;
+ * - reefs: the shallows along tropical coasts, bleached white today, turning back to colour;
+ * - desal: plants on desert coasts, their water piped inland to farms that turn green;
+ * - ships: ships on the main sea lanes, their smoky wakes giving way to clean ones;
+ * - heat: the heat each city releases, a glow from deep red to white, with flux towers marked;
  * - look: the region the story starts on.
  *
  * Units are Earth radii. Earth turns slowly and the camera rides with it, so the region stays in
- * view while day and night sweep across it.
+ * view while day and night sweep across it. Records that share a look still differ: a seed made
+ * of the params and the story moves the opening view a few degrees, turns the Sun a little and
+ * picks which way the camera swings as it pulls back.
  */
+import type * as THREE from "three";
 import { lin, makeEarth, map } from "../lib/bodies.ts";
 import { FRAG_HEAD, FRAG_TAIL, NOISE, VERT_HEAD, VERT_TAIL } from "../lib/glsl.ts";
 import { rng } from "../lib/particles.ts";
@@ -29,8 +36,8 @@ import {
   storyBeats,
 } from "../lib/space/kit.ts";
 import { makeDots } from "../lib/space/points.ts";
-import { makeRibbons } from "../lib/space/ribbons.ts";
-import type { Kind, View } from "../types.ts";
+import { makeRibbons, type Ribbons } from "../lib/space/ribbons.ts";
+import type { Kind, KindContext, View } from "../types.ts";
 
 type Look = "deserts" | "oceans" | "cities" | "poles" | "forests" | "farms" | "coasts";
 const LOOKS: readonly Look[] = [
@@ -104,6 +111,184 @@ const NEW_LIGHTS: [number, number, number, number][] = [
   [90, 105, 15, 25],
 ];
 
+/**
+ * Desalination on desert coasts: where a plant stands (longitude, latitude) and the farmland its
+ * water reaches inland.
+ */
+const DESAL: [number, number, number, number][] = [
+  [39.1, 21.6, 41.8, 23.3], // Jeddah, the Red Sea
+  [49.7, 26.9, 47.3, 24.1], // Jubail to Al-Kharj
+  [54.4, 24.4, 53.6, 22.9], // Abu Dhabi to Liwa
+  [58.4, 23.6, 56.6, 22.4], // Muscat
+  [44.9, 12.8, 44.2, 14.8], // Aden
+  [43.1, 11.6, 41.8, 10.2], // Djibouti
+  [37.2, 19.6, 34.8, 18.3], // Port Sudan
+  [33.8, 27.2, 32.4, 25.4], // Hurghada
+  [34.6, 31.7, 34.8, 30.4], // Ashkelon to the Negev
+  [15.1, 32.4, 13.6, 30.6], // Misrata
+  [0.6, 35.7, 1.4, 33.9], // Oran
+  [-9.6, 30.4, -7.6, 30.8], // Agadir and the Souss
+  [-16.0, 18.1, -13.8, 19.0], // Nouakchott
+  [69.7, 22.5, 71.6, 24.3], // Kutch
+  [14.5, -22.9, 16.8, -22.0], // Walvis Bay
+  [-70.4, -23.6, -68.6, -23.0], // Antofagasta
+  [-110.9, 27.9, -109.3, 29.6], // Guaymas to Sonora
+  [115.8, -31.9, 118.0, -31.3], // Perth to the wheatbelt
+  [137.6, -33.0, 139.0, -31.9], // Whyalla
+];
+
+/** The main sea lanes, as waypoints over water (longitude, latitude). */
+const ROUTES: [number, number][][] = [
+  // The Channel to New York.
+  [
+    [-5, 49],
+    [-20, 47],
+    [-40, 43],
+    [-60, 41],
+    [-73.5, 40.2],
+  ],
+  // The Mediterranean, Suez and the Indian Ocean to Singapore.
+  [
+    [-6, 35.9],
+    [5, 37.5],
+    [15, 36.5],
+    [25, 34],
+    [32.4, 31.6],
+    [32.6, 29.8],
+    [34.5, 27.5],
+    [38.5, 21],
+    [42.5, 14.5],
+    [44, 12],
+    [52, 12.5],
+    [65, 10],
+    [78, 6],
+    [86, 5.8],
+    [95, 6.2],
+    [99, 3.5],
+    [103.8, 1.2],
+  ],
+  // Singapore to Shanghai.
+  [
+    [103.8, 1.2],
+    [108, 6],
+    [112, 12],
+    [114.5, 20],
+    [118, 24],
+    [122.5, 30.5],
+  ],
+  // Across the Pacific, Shanghai to Los Angeles.
+  [
+    [122.5, 30.5],
+    [135, 32],
+    [150, 36],
+    [170, 40],
+    [-170, 41],
+    [-150, 40],
+    [-135, 37],
+    [-118.5, 33.4],
+  ],
+  // Panama to Los Angeles.
+  [
+    [-79.6, 8.6],
+    [-87, 11],
+    [-96, 14],
+    [-106, 19],
+    [-113.5, 25],
+    [-118.5, 33.4],
+  ],
+  // Gibraltar to Panama, by the Caribbean.
+  [
+    [-6, 35.9],
+    [-20, 31],
+    [-40, 24],
+    [-60, 18],
+    [-70, 15],
+    [-79.6, 9.4],
+  ],
+  // Round the Cape, Singapore to the Channel.
+  [
+    [103.8, 1.2],
+    [95, -5],
+    [80, -15],
+    [60, -25],
+    [45, -33],
+    [30, -36],
+    [18.5, -35.5],
+    [10, -25],
+    [5, -5],
+    [-18, 10],
+    [-19, 22],
+    [-12, 38],
+    [-8, 45],
+    [-5, 49],
+  ],
+  // The Gulf to the Arabian Sea.
+  [
+    [51, 26.5],
+    [55, 26.6],
+    [57, 25.5],
+    [60, 22],
+    [62, 15],
+    [65, 10],
+  ],
+  // Brazil to the Channel.
+  [
+    [-45, -24.5],
+    [-36, -14],
+    [-30, -2],
+    [-24, 12],
+    [-18, 28],
+    [-12, 40],
+    [-5, 49],
+  ],
+  // Australia to Japan.
+  [
+    [151.5, -33],
+    [154, -24],
+    [153, -12],
+    [140, 5],
+    [136, 20],
+    [139.8, 34.8],
+  ],
+];
+
+/** Large cities, where the heat census puts its flux towers (longitude, latitude). */
+const CITIES: [number, number][] = [
+  [-0.1, 51.5],
+  [2.35, 48.9],
+  [13.4, 52.5],
+  [12.5, 41.9],
+  [-3.7, 40.4],
+  [31.2, 30.0],
+  [29.0, 41.0],
+  [37.6, 55.8],
+  [3.4, 6.5],
+  [36.8, -1.3],
+  [28.0, -26.2],
+  [46.7, 24.7],
+  [51.4, 35.7],
+  [72.9, 19.1],
+  [77.2, 28.6],
+  [88.4, 22.6],
+  [90.4, 23.8],
+  [100.5, 13.8],
+  [103.8, 1.35],
+  [106.8, -6.2],
+  [116.4, 39.9],
+  [121.5, 31.2],
+  [113.3, 23.1],
+  [127.0, 37.6],
+  [139.7, 35.7],
+  [151.2, -33.9],
+  [-46.6, -23.5],
+  [-58.4, -34.6],
+  [-99.1, 19.4],
+  [-74.0, 40.7],
+  [-87.6, 41.9],
+  [-118.2, 34.0],
+  [-79.4, 43.7],
+];
+
 const OVERLAY_VERT = /* glsl */ `
 ${VERT_HEAD}
 varying vec2 vUv;
@@ -137,6 +322,10 @@ uniform float uIce;
 uniform float uSolar;
 uniform vec3 cPower;
 uniform vec3 uHere;   // the region the story starts on: change begins there and spreads
+uniform float uReefOn;
+uniform float uReefs;    // share of the reefs alive again
+uniform float uDesal;    // the desalination clock: farms green once their water arrives
+uniform vec4 uFarms[20]; // each farm's direction, and when its water arrives
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vObj;
@@ -178,19 +367,22 @@ void main() {
   float draw = mix(hash13(vec3(cell, 7.0)), near, 0.55);
   vec2 sub = fract(inCell * 5.0);
   float margin = step(0.05, sub.x) * step(sub.x, 0.95) * step(0.08, sub.y) * step(sub.y, 0.92);
-  float panel = step(draw, uSolar * sun * mix(0.6, 1.0, park)) * mix(0.35, 1.0, margin) * step(0.001, uSolar);
+  // A block fills row by row from its southern edge as the share passes its draw, rather than
+  // appearing whole.
+  float fill = clamp((uSolar * sun * mix(0.6, 1.0, park) - draw) * 14.0, 0.0, 1.0);
+  float panel = step(inCell.y, fill) * step(0.001, fill) * mix(0.35, 1.0, margin) * step(0.001, uSolar);
   float rows = 0.8 + 0.2 * step(0.5, fract(inCell.y * 60.0));
   vec3 glass = vec3(0.006, 0.012, 0.035) * rows;
   vec3 H = normalize(L + V);
   float glint = pow(max(dot(N, H), 0.0), 220.0) * 2.5;
   float fres = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.0);
-  // Forest: dry, brown or cleared land, never the panel fields.
   // Forest takes dry and cleared land, never bare sand or the panel fields.
   float bright = albedo.r + albedo.g + albedo.b;
   float dry = smoothstep(0.005, 0.09, albedo.r - albedo.g * 0.92) * land * (1.0 - step(0.55, albedo.b));
   dry *= 1.0 - smoothstep(0.75, 1.05, bright);
   dry *= 1.0 - step(0.5, panel);
-  float cover = dry * step(1.0 - uGreen, mix(n1 * 0.45 + n2 * 0.55, 1.0 - near, 0.3));
+  float grown = mix(n1 * 0.45 + n2 * 0.55, 1.0 - near, 0.3);
+  float cover = dry * smoothstep(1.0 - uGreen - 0.02, 1.0 - uGreen + 0.02, grown) * step(0.001, uGreen);
   vec3 forest = mix(vec3(0.018, 0.07, 0.02), vec3(0.06, 0.13, 0.03), n1);
   // Ice.
   float edge = (n2 - 0.5) * 9.0 + (n1 - 0.5) * 3.0;
@@ -202,8 +394,47 @@ void main() {
   ice *= mix(1.0 - land, 1.0, step(mix(80.0, 70.0, uIce), abs(ll.y) + edge * 0.5));
   ice = clamp(ice, 0.0, 1.0) * step(0.001, uIce);
   vec3 iceCol = mix(vec3(0.62, 0.72, 0.82), vec3(0.88, 0.92, 0.96), n1);
+  // Reefs: patches in the shallows along tropical coasts (water with land within about half a
+  // degree), bleached white today, each turning back to colour once the share passes its draw.
+  float reef = 0.0;
+  vec3 reefCol = vec3(0.0);
+  if (uReefOn > 0.5) {
+    float shore = 0.0;
+    for (int k = 0; k < 8; k++) {
+      float t = float(k) * 0.7853982;
+      vec3 s = texture2D(uDay, vUv + vec2(cos(t) / 360.0, sin(t) / 180.0) * 0.8).rgb;
+      shore = max(shore, step(0.06, s.r + s.g - s.b * 0.6));
+    }
+    float tropic = 1.0 - smoothstep(24.0, 30.0, abs(ll.y));
+    float patchy = smoothstep(0.3, 0.55, vnoise(vObj * 150.0)) * (0.7 + 0.3 * n1);
+    reef = (1.0 - land) * shore * tropic * patchy;
+    float rdraw = mix(hash13(vec3(floor(ll * 2.0), 3.0)), near, 0.55);
+    float alive = smoothstep(rdraw - 0.03, rdraw + 0.03, uReefs);
+    vec3 bleached = vec3(0.72, 0.76, 0.76);
+    // Living shallows read turquoise from orbit, with the warm flecks of coral among them.
+    vec3 healthy = mix(vec3(0.0, 0.5, 0.52), vec3(0.06, 0.66, 0.5), n1);
+    healthy = mix(healthy, vec3(0.62, 0.34, 0.24), smoothstep(0.7, 0.9, vnoise(vObj * 420.0)) * 0.5);
+    reefCol = mix(bleached, healthy, alive);
+  }
+  // Farms watered from the coast: centre-pivot circles spreading out from each pipeline's end.
+  float farm = 0.0;
+  if (uDesal > 0.0) {
+    vec2 q = fract(ll * 2.0) - 0.5;
+    float pivot = 1.0 - smoothstep(0.38, 0.46, length(q));
+    for (int i = 0; i < 20; i++) {
+      vec4 f = uFarms[i];
+      float wet = clamp((uDesal - f.w) / 0.12, 0.0, 1.0);
+      float deg = acos(clamp(dot(vObj, f.xyz), -1.0, 1.0)) * 57.29578;
+      float r = 2.4 * sqrt(max(wet, 0.0));
+      farm = max(farm, (1.0 - smoothstep(r * 0.65, r + 1e-3, deg)) * step(0.001, wet));
+    }
+    farm *= pivot * land * (1.0 - step(0.5, panel));
+  }
+  vec3 crop = mix(vec3(0.03, 0.12, 0.02), vec3(0.07, 0.19, 0.03), n1);
   vec3 col = mix(forest, iceCol, ice);
-  float a = max(cover * 0.92, ice * 0.95);
+  col = mix(col, crop, farm);
+  col = mix(col, reefCol, reef);
+  float a = max(max(cover * 0.92, ice * 0.95), max(farm * 0.92, reef * 0.9));
   vec3 lit = col * (max(mu, 0.0) * 1.25 + 0.012);
   // Panels over the rest: dark glass, the Sun's glint, and a warm glow of delivered power at dusk.
   float dusk = 1.0 - smoothstep(-0.25, 0.2, mu);
@@ -238,6 +469,117 @@ void main() {
   ${FRAG_TAIL}
 }`;
 
+/**
+ * The heat each city releases, drawn from the night lights spread over about a degree (heat leaves
+ * a city wider than its lights), from deep red to white; added only where the census has reached.
+ */
+const HEAT_FRAG = /* glsl */ `
+${FRAG_HEAD}
+uniform sampler2D uNightMap;
+uniform vec3 uSun;
+uniform vec3 uHere;
+uniform float uHeat;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vObj;
+${NOISE}
+void main() {
+  float sum = texture2D(uNightMap, vUv).r * 2.0;
+  for (int k = 0; k < 8; k++) {
+    float t = float(k) * 0.7853982;
+    vec2 o = vec2(cos(t) / 360.0, sin(t) / 180.0);
+    sum += texture2D(uNightMap, vUv + o * 0.8).r;
+    sum += texture2D(uNightMap, vUv + o * 1.8).r * 0.6;
+  }
+  float k = clamp(sum / 14.8 * 3.2, 0.0, 1.0);
+  vec2 ll = vec2(vUv.x * 360.0 - 180.0, vUv.y * 180.0 - 90.0);
+  float near = clamp(acos(clamp(dot(vObj, uHere), -1.0, 1.0)) / 1.4, 0.0, 1.0);
+  float draw = mix(hash13(vec3(floor(ll / 3.0), 11.0)), near, 0.6);
+  float measured = smoothstep(draw - 0.025, draw + 0.025, uHeat);
+  vec3 c = mix(vec3(0.2, 0.01, 0.0), vec3(1.0, 0.26, 0.03), smoothstep(0.03, 0.4, k));
+  c = mix(c, vec3(1.0, 0.93, 0.82), smoothstep(0.5, 0.95, k));
+  float night = 1.0 - smoothstep(-0.12, 0.18, dot(normalize(vN), normalize(uSun)));
+  float glow = smoothstep(0.01, 0.12, k) * measured * (0.35 + 0.65 * night);
+  if (glow < 0.003) discard;
+  gl_FragColor = vec4(c * glow * 0.9, glow);
+  ${FRAG_TAIL}
+}`;
+
+/**
+ * Lines that draw themselves from their start over a window of a ribbon set's share, rather than
+ * fading in whole: the points past each line's tip are folded onto the tip, where they draw
+ * nothing. Lines are only rewritten when their drawn share changes.
+ */
+function drawOn(
+  T: typeof THREE,
+  ribbons: Ribbons,
+  lines: { points: THREE.Vector3[]; born: number }[],
+  span: number,
+): (built: number) => void {
+  const shown = new Float32Array(lines.length).fill(-1);
+  const pts = lines.map((l) => l.points.map(() => new T.Vector3()));
+  const tip = new T.Vector3();
+  return (built) => {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] as (typeof lines)[number];
+      const f = Math.min(1, Math.max(0, (built - line.born) / span));
+      if (f === shown[i]) continue;
+      shown[i] = f;
+      const src = line.points;
+      const out = pts[i] as THREE.Vector3[];
+      const m = src.length - 1;
+      const x = f * m;
+      const j = Math.min(m - 1, Math.floor(x));
+      tip.copy(src[j] as THREE.Vector3).lerp(src[j + 1] as THREE.Vector3, x - j);
+      for (let k = 0; k <= m; k++)
+        (out[k] as THREE.Vector3).copy(k <= j ? (src[k] as THREE.Vector3) : tip);
+      ribbons.set(i, out);
+    }
+  };
+}
+
+/** A sea lane's waypoints filled in along great circles, a point every two degrees or so. */
+function alongRoute(T: typeof THREE, route: [number, number][]): THREE.Vector3[] {
+  const out: THREE.Vector3[] = [];
+  for (let i = 0; i < route.length - 1; i++) {
+    const a = ll(T, ...(route[i] as [number, number]));
+    const b = ll(T, ...(route[i + 1] as [number, number]));
+    const n = Math.max(1, Math.ceil((a.angleTo(b) * 180) / Math.PI / 2));
+    for (let k = 0; k < n; k++)
+      out.push(
+        a
+          .clone()
+          .lerp(b, k / n)
+          .normalize()
+          .multiplyScalar(1.0018),
+      );
+  }
+  const last = route[route.length - 1] as [number, number];
+  out.push(ll(T, last[0], last[1], 1.0018));
+  return out;
+}
+
+/** Params that add a layer: left out of the seed, so adding one does not move a record's view. */
+const LAYERS = ["reefs", "desal", "ships", "heat"];
+
+/** A number from the record: its params and its story's words. */
+function recordSeed(ctx: KindContext): number {
+  const framing = Object.fromEntries(
+    Object.entries(ctx.params).filter(([key]) => !LAYERS.includes(key)),
+  );
+  const text =
+    JSON.stringify(framing) +
+    storyBeats(ctx)
+      .map((b) => b.title + b.caption)
+      .join("|");
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 const globe: Kind = (ctx) => {
   const T = ctx.three;
   const { scene, camera } = ctx;
@@ -248,7 +590,17 @@ const globe: Kind = (ctx) => {
   const ice = share(ctx, "ice", 0);
   const green = share(ctx, "green", 0);
   const rings = share(ctx, "rings", 0);
-  const [lon, lat, sunAngle] = REGION[look];
+  const reefs = share(ctx, "reefs", 0);
+  const desal = share(ctx, "desal", 0);
+  const ships = share(ctx, "ships", 0);
+  const heat = share(ctx, "heat", 0);
+  const own = rng(recordSeed(ctx));
+  const [lon0, lat0, sun0] = REGION[look];
+  // Within a few degrees of the look's region, so the opening still shows what the look names.
+  const lon = lon0 + (own() - 0.5) * 10;
+  const lat = lat0 + (own() - 0.5) * 6;
+  const sunAngle = sun0 + (own() - 0.5) * 20;
+  const swing = own() < 0.5 ? -1 : 1;
   const accent = ctx.colour;
 
   // The Earth's frame: tilted, turning. The Sun is placed relative to where the region starts.
@@ -285,6 +637,10 @@ const globe: Kind = (ctx) => {
     uSolar: { value: 0 },
     cPower: { value: lin(ctx, "#ffb347", 1.2) },
     uHere: { value: ll(T, lon, lat) },
+    uReefOn: { value: reefs > 0 ? 1 : 0 },
+    uReefs: { value: 0 },
+    uDesal: { value: 0 },
+    uFarms: { value: Array.from({ length: 20 }, () => new T.Vector4(0, 1, 0, 99)) },
   };
   const overMat = new T.ShaderMaterial({
     vertexShader: OVERLAY_VERT,
@@ -294,14 +650,17 @@ const globe: Kind = (ctx) => {
     depthWrite: false,
   });
   const over = new T.Mesh(overGeo, overMat);
-  over.visible = green > 0 || ice > 0 || solar > 0;
+  over.visible = green > 0 || ice > 0 || solar > 0 || reefs > 0 || desal > 0;
   spin.add(over);
 
   // The grid: arcs between hubs, the nearest to the region first.
   const here = ll(T, lon, lat);
+  // Each line runs from its end nearer the region, so power spreads outward from where the story
+  // starts.
   const links = LINKS.map(([a, b]) => {
-    const A = ll(T, ...(HUBS[a] as [number, number]));
-    const B = ll(T, ...(HUBS[b] as [number, number]));
+    const P = ll(T, ...(HUBS[a] as [number, number]));
+    const Q = ll(T, ...(HUBS[b] as [number, number]));
+    const [A, B] = P.angleTo(here) <= Q.angleTo(here) ? [P, Q] : [Q, P];
     return { A, B, near: A.clone().add(B).normalize().angleTo(here) };
   }).sort((x, y) => x.near - y.near);
   const gridLines = links.map(({ A, B }, i) => {
@@ -324,6 +683,155 @@ const globe: Kind = (ctx) => {
   });
   gridR.mesh.visible = grid > 0;
   spin.add(gridR.mesh);
+  const drawGrid = drawOn(T, gridR, gridLines, 0.06);
+
+  // Desalination: plants on desert coasts, the nearest to the region first, each piping its water
+  // inland (the line draws itself, then pulses toward the farm), where the farm turns green.
+  const sites = DESAL.map(([pLon, pLat, fLon, fLat]) => ({
+    plant: ll(T, pLon, pLat, 1.002),
+    farm: ll(T, fLon, fLat),
+  })).sort((x, y) => x.plant.angleTo(here) - y.plant.angleTo(here));
+  const PIPE_DRAW = 0.06;
+  const pipeLines = sites.map((site, i) => {
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 16; k++)
+      pts.push(
+        site.plant
+          .clone()
+          .lerp(site.farm, k / 16)
+          .normalize()
+          .multiplyScalar(1.0025),
+      );
+    return { points: pts, born: (i / sites.length) * 0.8, seed: i * 0.37 };
+  });
+  sites.forEach((site, i) => {
+    (overU.uFarms.value[i] as THREE.Vector4).set(
+      site.farm.x,
+      site.farm.y,
+      site.farm.z,
+      (pipeLines[i]?.born ?? 0) + PIPE_DRAW,
+    );
+  });
+  const pipes = makeRibbons(ctx, pipeLines, {
+    colour: "#5fc4ff",
+    pulse: "#e6faff",
+    width: 1.5,
+    pulses: 3,
+    speed: 0.5,
+    base: 0.6,
+  });
+  pipes.mesh.visible = desal > 0;
+  spin.add(pipes.mesh);
+  const drawPipes = drawOn(T, pipes, pipeLines, PIPE_DRAW);
+  const plants = makeDots(ctx, {
+    positions: sites.flatMap((site) => [site.plant.x, site.plant.y, site.plant.z]),
+    born: pipeLines.map((l) => l.born),
+    colour: "#e6faff",
+    colourB: "#7fd6ff",
+    size: 0.012,
+    minPx: 2.2,
+    maxPx: 8,
+    gain: 1.8,
+    twinkle: 0.2,
+  });
+  plants.points.visible = desal > 0;
+  spin.add(plants.points);
+
+  // Ships on the main sea lanes. Each ship is a wake behind a head that runs its lane; as the share
+  // of clean ships grows, each one's long smoky wake fades and a short clean one takes its place.
+  const laneLines = ROUTES.map((route, i) => ({ points: alongRoute(T, route), seed: i * 0.29 }));
+  const fleet = laneLines.flatMap((lane, i) => {
+    const count = Math.max(3, Math.round(lane.points.length / 6));
+    return Array.from({ length: count }, (_, k) => ({
+      points: lane.points,
+      seed: (k + own()) / count + i * 0.013,
+      clean: own() * 0.97,
+    }));
+  });
+  const lanes = makeRibbons(ctx, laneLines, {
+    colour: "#3d5f7f",
+    pulse: "#7fa8cc",
+    width: 0.9,
+    pulses: 2,
+    speed: 0.02,
+    base: 0.6,
+  });
+  const SHIP_RATE = 0.004;
+  const smoky = makeRibbons(
+    ctx,
+    fleet.map((f) => ({ points: f.points, seed: f.seed, born: 1 - f.clean - 0.03 })),
+    {
+      colour: "#c98b52",
+      pulse: "#e0a060",
+      width: 2.4,
+      pulses: 1,
+      speed: 0.1,
+      base: 0.8,
+      travel: { rate: SHIP_RATE, trail: 0.09 },
+    },
+  );
+  const cleanShips = makeRibbons(
+    ctx,
+    fleet.map((f) => ({ points: f.points, seed: f.seed, born: f.clean })),
+    {
+      colour: "#d8f2ff",
+      pulse: accent,
+      width: 1.5,
+      pulses: 1,
+      speed: 0.1,
+      base: 1.1,
+      travel: { rate: SHIP_RATE, trail: 0.035 },
+    },
+  );
+  for (const r of [lanes, smoky, cleanShips]) {
+    r.mesh.visible = ships > 0;
+    spin.add(r.mesh);
+  }
+
+  // The heat census: each city's heat as a glow, reaching out from the region, and a few flux
+  // towers at each large city lit as the census reaches it.
+  const heatGeo = new T.SphereGeometry(1.002, seg, seg / 2);
+  const heatU = {
+    uNightMap: { value: map(ctx, "earth-night.jpg") },
+    uSun: earth.uniforms.uSun,
+    uHere: { value: ll(T, lon, lat) },
+    uHeat: { value: 0 },
+  };
+  const heatMat = new T.ShaderMaterial({
+    vertexShader: OVERLAY_VERT,
+    fragmentShader: HEAT_FRAG,
+    uniforms: heatU,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  });
+  const heatMesh = new T.Mesh(heatGeo, heatMat);
+  heatMesh.visible = heat > 0;
+  spin.add(heatMesh);
+  const towerPos: number[] = [];
+  const towerBorn: number[] = [];
+  for (const [cLon, cLat] of CITIES) {
+    const c = ll(T, cLon, cLat);
+    const at = Math.min(0.95, Math.max(0, mix(own(), c.angleTo(here) / 1.4, 0.6) - 0.02));
+    for (let k = 0; k < 3; k++) {
+      const p = ll(T, cLon + (own() - 0.5) * 1.2, cLat + (own() - 0.5) * 0.8, 1.003);
+      towerPos.push(p.x, p.y, p.z);
+      towerBorn.push(at + k * 0.01);
+    }
+  }
+  const towers = makeDots(ctx, {
+    positions: towerPos,
+    born: towerBorn,
+    colour: "#ffffff",
+    colourB: "#ffe7c2",
+    size: 0.003,
+    minPx: 1.4,
+    maxPx: 3.5,
+    gain: 1.8,
+    twinkle: 0.5,
+  });
+  towers.points.visible = heat > 0;
+  spin.add(towers.points);
 
   // New lights where villages join the grid, shown only on the night side.
   const r = rng(29);
@@ -479,34 +987,48 @@ const globe: Kind = (ctx) => {
   const bodyQ = new T.Quaternion();
   const yAxis = new T.Vector3(0, 1, 0);
   const far = rings > 0 ? 4.3 : 3.5;
-  /** Camera keys: distance, camera offset in longitude and latitude, target latitude offset and height. */
+  /**
+   * Camera keys: distance, camera offset in longitude and latitude, target latitude offset and
+   * height, at the story's start, middle and end. The path runs through all three as one smooth
+   * curve (a quadratic in the eased progress), so it never pauses between beats; the engine adds
+   * the rests.
+   */
   interface Key {
-    at: number;
     d: number;
     dLon: number;
     dLat: number;
     tLat: number;
     tH: number;
   }
-  const keys: Key[] = [
-    { at: 0, d: 1.72, dLon: 3, dLat: -15, tLat: 5, tH: 1 },
-    { at: 0.5, d: 2.6, dLon: 10, dLat: -18, tLat: 0, tH: 0.6 },
-    { at: 1, d: far, dLon: 16, dLat: -10, tLat: 0, tH: 0 },
+  const keys: [Key, Key, Key] = [
+    { d: 1.72, dLon: 3 * swing, dLat: -15, tLat: 5, tH: 1 },
+    { d: 2.6, dLon: 10 * swing, dLat: -18, tLat: 0, tH: 0.6 },
+    { d: far, dLon: 16 * swing, dLat: -10, tLat: 0, tH: 0 },
   ];
+  /** Through a at 0, m at a half and b at 1. */
+  const through = (a: number, m: number, b: number, e: number) => {
+    const q = 2 * m - (a + b) / 2;
+    return a * (1 - e) * (1 - e) + 2 * q * e * (1 - e) + b * e * e;
+  };
   const cam = new T.Vector3();
   const tgt = new T.Vector3();
+  /** ll, into a vector already made: pose runs every frame. */
+  const place = (out: THREE.Vector3, lonD: number, latD: number, r: number) => {
+    const a = (lonD * Math.PI) / 180;
+    const b = (latD * Math.PI) / 180;
+    return out.set(Math.cos(b) * Math.cos(a) * r, Math.sin(b) * r, -Math.cos(b) * Math.sin(a) * r);
+  };
+  const [A, M, B] = keys;
   const pose = (p: number): View => {
-    const B = keys.find((x) => x.at >= p && x.at > 0) ?? (keys[keys.length - 1] as Key);
-    const A = keys[Math.max(0, keys.indexOf(B) - 1)] as Key;
-    const k = ramp(p, A.at, B.at);
-    const d = Math.exp(mix(Math.log(A.d), Math.log(B.d), k));
-    const cLon = lon + mix(A.dLon, B.dLon, k);
-    const cLat = Math.max(-80, Math.min(80, lat + mix(A.dLat, B.dLat, k)));
-    const tLat = lat + mix(A.tLat, B.tLat, k);
-    const tH = mix(A.tH, B.tH, k);
+    const e = ramp(p, 0, 1);
+    const d = Math.exp(through(Math.log(A.d), Math.log(M.d), Math.log(B.d), e));
+    const cLon = lon + through(A.dLon, M.dLon, B.dLon, e);
+    const cLat = Math.max(-80, Math.min(80, lat + through(A.dLat, M.dLat, B.dLat, e)));
+    const tLat = lat + through(A.tLat, M.tLat, B.tLat, e);
+    const tH = through(A.tH, M.tH, B.tH, e);
     bodyQ.setFromAxisAngle(yAxis, spinAngle).premultiply(tiltQ);
-    cam.copy(ll(T, cLon, cLat, d)).applyQuaternion(bodyQ);
-    tgt.copy(ll(T, lon, tLat, tH)).applyQuaternion(bodyQ);
+    place(cam, cLon, cLat, d).applyQuaternion(bodyQ);
+    place(tgt, lon, tLat, tH).applyQuaternion(bodyQ);
     return {
       position: [cam.x, cam.y, cam.z],
       target: [tgt.x, tgt.y, tgt.z],
@@ -526,19 +1048,43 @@ const globe: Kind = (ctx) => {
       spin.rotation.y = spinAngle;
       earth.update(et, camera);
       const px = pixelScale(ctx, size);
-      const g = (first: number) => grow(p, first);
       // Earth's own panels stay off: the overlay draws the fields.
       earth.uniforms.uSolar.value = 0;
-      overU.uSolar.value = solar * g(0.025);
+      overU.uSolar.value = solar * grow(p, 0.025);
       earth.uniforms.uLights.value = mix(Math.min(lights, 0.7), lights, ramp(p, 0, 0.8));
       overU.uTime.value = et;
-      overU.uGreen.value = green * g(0.05);
-      overU.uIce.value = ice * g(0.08);
-      gridR.built.value = grid * g(1.02 / links.length);
+      overU.uGreen.value = green * grow(p, 0.05);
+      overU.uIce.value = ice * grow(p, 0.08);
+      gridR.built.value = grid * grow(p, 1.02 / links.length);
+      if (grid > 0) drawGrid(gridR.built.value);
       gridR.update(time);
+      if (reefs > 0) overU.uReefs.value = reefs * grow(p, 0.06);
+      if (desal > 0) {
+        // The first plant, its pipeline and its green farm are there at the opening.
+        const d = desal * grow(p, 0.2);
+        overU.uDesal.value = d;
+        pipes.built.value = d;
+        drawPipes(d);
+        pipes.update(time);
+        plants.built.value = d;
+        plants.update(time, px);
+      }
+      if (ships > 0) {
+        const clean = ships * grow(p, 0.03);
+        cleanShips.built.value = clean;
+        smoky.built.value = 1 - clean;
+        lanes.update(time);
+        smoky.update(time);
+        cleanShips.update(time);
+      }
+      if (heat > 0) {
+        heatU.uHeat.value = heat * grow(p, 0.14);
+        towers.built.value = heatU.uHeat.value;
+        towers.update(time, px);
+      }
       newLights.built.value = ramp(lights, 0.7, 1) * ramp(p, 0.05, 1);
       newLights.update(time, px);
-      const arc = rings * g(0.06);
+      const arc = rings * grow(p, 0.06);
       ringLine.reveal.value = arc;
       ringLine.update(time);
       ringTethers.built.value = arc;
@@ -558,6 +1104,14 @@ const globe: Kind = (ctx) => {
       overGeo.dispose();
       overMat.dispose();
       gridR.dispose();
+      pipes.dispose();
+      plants.dispose();
+      lanes.dispose();
+      smoky.dispose();
+      cleanShips.dispose();
+      heatGeo.dispose();
+      heatMat.dispose();
+      towers.dispose();
       newLights.dispose();
       ringLine.dispose();
       ringTethers.dispose();

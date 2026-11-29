@@ -144,6 +144,70 @@ const mercury: Kind = (ctx) => {
   oxygen.to.copy(s0).multiplyScalar(1.22);
   scene.add(oxygen.points);
 
+  // --- Crawlers: factories on tracks keeping pace with dawn ---------------------------------------
+  // They work a band a few degrees sunward of the terminator, between the heat of noon and the
+  // cold of night, in a line through the first site's latitude, heading toward the night as the
+  // terminator does. Drawn far larger than life (a few kilometres long) so they read.
+  const DAWN = (83 * Math.PI) / 180;
+  const CRAWLERS = 24;
+  const nCrawl = Math.min(CRAWLERS, Math.round(6 + 60 * mined));
+  const across = s0.clone().addScaledVector(sunDir, -s0.dot(sunDir)).normalize();
+  const along = sunDir.clone().cross(across);
+  const crawlSize = 0.0016;
+  const crawlers = new T.InstancedMesh(s.box, m.hull, CRAWLERS);
+  crawlers.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  bag.add({ dispose: () => crawlers.dispose() });
+  const lamps: number[] = [];
+  const glows: number[] = [];
+  const crawl = Array.from({ length: CRAWLERS }, (_, j) => {
+    const phi = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.016 + (r() - 0.5) * 0.004;
+    const n = sunDir
+      .clone()
+      .multiplyScalar(Math.cos(DAWN + (r() - 0.5) * 0.01))
+      .addScaledVector(across, Math.sin(DAWN) * Math.cos(phi))
+      .addScaledVector(along, Math.sin(DAWN) * Math.sin(phi))
+      .normalize();
+    const ahead = sunDir.clone().addScaledVector(n, -sunDir.dot(n)).normalize().negate();
+    const side = ahead.clone().cross(n);
+    const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(ahead, n, side));
+    const at = n.clone().multiplyScalar(1 + crawlSize * 0.2);
+    const front = at
+      .clone()
+      .addScaledVector(ahead, crawlSize * 0.55)
+      .addScaledVector(n, crawlSize * 0.1);
+    const back = at.clone().addScaledVector(ahead, -crawlSize * 0.65);
+    lamps.push(front.x, front.y, front.z);
+    glows.push(back.x, back.y, back.z);
+    return { at, q };
+  });
+  const crawlBorn = Array.from({ length: CRAWLERS }, (_, j) => (j + 0.5) / CRAWLERS);
+  // Headlights toward the night, and the hot glass they leave behind.
+  const crawlLamps = makeDots(ctx, {
+    positions: lamps,
+    born: crawlBorn,
+    colour: "#dff1ff",
+    colourB: "#ffffff",
+    size: 0.0012,
+    minPx: 1.2,
+    maxPx: 3.5,
+    gain: 1.8,
+    twinkle: 0.15,
+  });
+  const crawlGlow = makeDots(ctx, {
+    positions: glows,
+    born: crawlBorn,
+    colour: "#ff7a24",
+    colourB: accent,
+    size: 0.0022,
+    minPx: 1.2,
+    maxPx: 5,
+    gain: 1.6,
+    twinkle: 0.5,
+  });
+  const cMat = new T.Matrix4();
+  const cScale = new T.Vector3();
+  scene.add(crawlers, crawlLamps.points, crawlGlow.points);
+
   // --- Mass drivers: a coil track at a site, flinging a stream away from the Sun ----------------
   const DRIVERS = 12;
   const rigs = PLACES.slice(0, DRIVERS).map(([lon, lat], i) => {
@@ -153,7 +217,8 @@ const mercury: Kind = (ctx) => {
       .addScaledVector(f.north, maxR * 1.6 + 0.02)
       .addScaledVector(f.e, 0.08)
       .normalize();
-    // Launch westward, toward the night: the streams leave over the planet's dark side.
+    // Each track runs west along the band; its stream climbs off the end and away from the Sun,
+    // out toward the swarm's orbit.
     const a = start.clone().multiplyScalar(1.003);
     const b = start.clone().addScaledVector(f.e, -0.22).normalize().multiplyScalar(1.006);
     const dir = b.clone().sub(a).normalize();
@@ -197,21 +262,26 @@ const mercury: Kind = (ctx) => {
     n0.clone().multiplyScalar(0.8).addScaledVector(sunDir, 0.05).addScaledVector(side, 0.6),
   );
   const shots: Shot[] = [
-    { at: 0, d: 0.16, az: az0, el: el0, target: [P0.x, P0.y, P0.z] },
-    { at: 0.3, d: 1.1, az: az1, el: el1, target: [P0.x * 0.8, P0.y * 0.8, P0.z * 0.8] },
-    { at: 0.65, d: 3.6, az: az2, el: el2, target: [0, 0, 0] },
+    { at: 0, d: 0.2, az: az0, el: el0, target: [P0.x, P0.y, P0.z] },
+    { at: 0.45, d: 0.75, az: az1, el: el1, target: [P0.x * 0.8, P0.y * 0.8, P0.z * 0.8] },
+    { at: 0.72, d: 3.0, az: az2, el: el2, target: [0, 0, 0] },
     { at: 1, d: 6, az: az3, el: el3, target: [0, 0, 0] },
   ];
   for (const k of shots) {
     while (k.az - az0 > Math.PI) k.az -= Math.PI * 2;
     while (az0 - k.az > Math.PI) k.az += Math.PI * 2;
   }
-  const pose = shotPath(T, shots);
+  // Narrow screens back off so the planet fits across.
+  const beats = storyBeats(ctx);
+  const pose = shotPath(T, shots, (pos, tgt) => {
+    const k = Math.max(1, 1.3 / (camera.aspect || 1.6));
+    if (k > 1) pos.sub(tgt).multiplyScalar(k).add(tgt);
+  });
 
   const size = new T.Vector2();
   return {
     view: pose(0),
-    beats: storyBeats(ctx),
+    beats,
     pose,
     update(time, _dt, p) {
       placeSun();
@@ -219,24 +289,40 @@ const mercury: Kind = (ctx) => {
       world.update(time, camera);
       world.uniforms.uBump.value = 1 - ramp(camera.position.length(), 1.4, 2.8);
       const px = pixelScale(ctx, size);
-      // Sites open one by one along the band, each pit widening as it is worked.
+      // Sites open one after another along the band, each pit widening and heating as it is
+      // worked, its mirrors set out round it as it opens: the count grows smoothly, so nothing
+      // appears at once.
       const want = Math.max(1, Math.round(nSites * Math.min(1, mined * 2.5)));
-      const open = Math.max(1, Math.round(want * grow(p, 1 / want)));
+      const opened = want * grow(p, 1 / want);
       siteDir.forEach((d, i) => {
-        const on = i < open ? 1 : 0;
+        const on = ramp(opened - i, 0, 1);
         const age = ramp(p, (i / want) * 0.7 - 0.05, (i / want) * 0.7 + 0.35);
         world.site(i, d, on * maxR * (0.35 + 0.65 * age), on * (0.6 + 0.4 * age));
       });
-      mirrors.built.value = open / nSites;
+      mirrors.built.value = opened / nSites;
       mirrors.update(time, px);
       oxygen.on.value = 1 - 0.5 * ramp(p, 0.4, 1);
       oxygen.update(time, px);
-      // Drivers come into service one at a time, the first from the start.
-      const nd = Math.max(1, Math.round(drivers * grow(p, 1 / drivers)));
+      // The crawler line lengthens as the work spreads, each new crawler rolling out.
+      const crawling = 1 + (nCrawl - 1) * grow(p, 0);
+      for (let j = 0; j < CRAWLERS; j++) {
+        const c = crawl[j] as (typeof crawl)[number];
+        const g = ramp(crawling - j, 0, 1) * crawlSize;
+        crawlers.setMatrixAt(j, cMat.compose(c.at, c.q, cScale.set(g * 1.1, g * 0.35, g * 0.6)));
+      }
+      crawlers.instanceMatrix.needsUpdate = true;
+      crawlLamps.built.value = crawling / CRAWLERS;
+      crawlGlow.built.value = crawling / CRAWLERS;
+      crawlLamps.update(time, px);
+      crawlGlow.update(time, px);
+      // Drivers come into service one after another, the first from the start: each track's
+      // coils are laid along it, then it starts firing.
+      const serving = drivers * grow(p, 1 / drivers);
       rigs.forEach((rig, i) => {
-        rig.group.visible = i < nd;
-        rig.laid(i < nd ? 1 : 0);
-        rig.firing(i < nd ? 1 : 0);
+        const on = ramp(serving - i, 0, 1);
+        rig.group.visible = on > 0;
+        rig.laid(ramp(on, 0, 0.6));
+        rig.firing(ramp(on, 0.45, 1));
         rig.update(time, px);
       });
     },
@@ -246,6 +332,8 @@ const mercury: Kind = (ctx) => {
       world.dispose();
       mirrors.dispose();
       oxygen.dispose();
+      crawlLamps.dispose();
+      crawlGlow.dispose();
       for (const rig of rigs) rig.dispose();
       bag.dispose();
     },

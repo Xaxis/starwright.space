@@ -9,20 +9,29 @@
  *   with farm rings at its poles) or ship (a cycler: a spinning ring on a spine of tanks,
  *   radiators and engines);
  * - spin: how fast it turns at the end (each turns once complete);
- * - green: how much of its land is fields and forest at the end.
+ * - green: how much of its land is fields and forest at the end;
+ * - loops (dome): its water and air shown cycling, a water main round the floor through a recycler
+ *   and air rising over the middle and sinking at the cold glass, the loops closing as the story
+ *   goes and the make-up water from outside thinning to a trickle;
+ * - slag: the hull is cast as it is built, molten rock poured into a form already spinning at its
+ *   working rate, glowing at the front and cooling behind it.
  *
- * Units are the habitat's own; the Earth hangs far off in the black for scale.
+ * Units are the habitat's own; the Earth hangs far off in the black for scale. Every part grows
+ * into place rather than appearing: end caps close like an iris, spokes reach out from the hub,
+ * mirrors unfurl from their hinges, houses rise from their footings.
  */
 
 import type * as THREE from "three";
 import { makeEarth } from "../lib/bodies.ts";
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../lib/glsl.ts";
 import { rng } from "../lib/particles.ts";
-import { Bag, materials, shapes } from "../lib/space/craft.ts";
+import { Bag, growable, materials, shapes } from "../lib/space/craft.ts";
 import {
   addSunlight,
   choice,
   farAway,
+  flag,
+  grower,
   makeBackdrop,
   mix,
   pixelScale,
@@ -32,7 +41,8 @@ import {
   shotPath,
   storyBeats,
 } from "../lib/space/kit.ts";
-import { makeDots } from "../lib/space/points.ts";
+import { makeDots, makeFlow } from "../lib/space/points.ts";
+import { makeRibbons } from "../lib/space/ribbons.ts";
 import { makeWorld } from "../lib/space/rock.ts";
 import { makeShell, type Shell } from "../lib/space/shell.ts";
 import type { Kind } from "../types.ts";
@@ -103,8 +113,8 @@ void main() {
   vec3 V = normalize(uCam - vW);
   if (dot(N, V) < 0.0) N = -N;
   vec3 L = normalize(uSun);
-  float rl = max(dot(reflect(-V, N), L), 0.0);
-  float glare = pow(rl, 30.0) + pow(rl, 4.0) * 0.12;
+  float rl = dot(reflect(-V, N), L);
+  float glare = pow(max(rl, 0.0), 30.0) + pow(max(rl, 0.0), 4.0) * 0.12;
   float fres = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 4.0);
   vec2 g = fract(vUv * vec2(2.0, 6.0));
   float frame = max(step(0.97, g.x), step(0.985, g.y));
@@ -119,9 +129,29 @@ interface Build {
   /** The spinning part. */
   spinner: THREE.Object3D;
   shells: Shell[];
+  /** Where the construction front is: the frame it is drawn in, and a point near it for each of
+   * the robots working there. */
+  front: {
+    parent: THREE.Object3D;
+    at(j: number, time: number, built: number, out: THREE.Vector3): void;
+  };
   /** Per frame: the story's share built (0 to 1) and progress. */
   step(built: number, p: number, time: number, pixel: number): void;
   dispose(): void;
+}
+
+/** Robots welding at the construction front. */
+const DRONES = 28;
+
+/** A robot near the front of a ring being built round its circle (torus or ship), in the ring's
+ * frame: just behind the front, circling the tube. */
+function ringFront(R: number, tube: number) {
+  return (j: number, time: number, built: number, out: THREE.Vector3) => {
+    const th = (built - 0.5) * Math.PI * 2 - 0.03 * (j % 4) - 0.01;
+    const psi = j * 2.1 + time * (0.25 + (j % 3) * 0.08);
+    const rr = R + tube * 1.25 * Math.cos(psi);
+    out.set(Math.cos(th) * rr, tube * 1.25 * Math.sin(psi), Math.sin(th) * rr);
+  };
 }
 
 const habitat: Kind = (ctx) => {
@@ -130,6 +160,8 @@ const habitat: Kind = (ctx) => {
   const type = choice(ctx, "type", TYPES, "cylinder");
   const spin = share(ctx, "spin", 0.5);
   const green = share(ctx, "green", 0.6);
+  const loops = flag(ctx, "loops", false);
+  const slag = flag(ctx, "slag", false);
   const accent = ctx.colour;
   const bag = new Bag();
   const s = shapes(ctx, bag);
@@ -164,13 +196,16 @@ const habitat: Kind = (ctx) => {
   // The Earth far off, for scale and for home.
   const earth = makeEarth(ctx, { sun: sunFar });
   scene.add(earth.group);
-  const placeEarth = farAway(
-    ctx,
-    earth.group,
-    type === "dome" ? new T.Vector3(0.5, 0.55, -1) : new T.Vector3(0.9, -0.25, -1),
-    type === "dome" ? 2000 : 30000,
-    type === "dome" ? 33 : 400,
-  );
+  // Seen from the Moon (dome) it is a small disc high in the sky; a cycler is seen leaving it, the
+  // planet behind the ship as large as it looks from about the geostationary distance (the ship
+  // passes in front of it as the camera pulls back); the other habitats see it from about the
+  // Moon's distance.
+  const placeEarth =
+    type === "dome"
+      ? farAway(ctx, earth.group, new T.Vector3(0.5, 0.55, -1), 2000, 33)
+      : type === "ship"
+        ? farAway(ctx, earth.group, new T.Vector3(-0.533, -0.481, -0.696), 3000, 520)
+        : farAway(ctx, earth.group, new T.Vector3(0.9, -0.25, -1), 30000, 400);
 
   const mesh = (
     geo: THREE.BufferGeometry,
@@ -207,6 +242,9 @@ const habitat: Kind = (ctx) => {
         mesh(s.cyl, m.dark, [0, y + Math.sign(y) * 0.35, 0], [0.22, 0.7, 0.22]),
       );
       spinner.add(...caps, ...spindles);
+      const capGrow = caps.map((c) => grower(c));
+      // Each spindle grows out from its cap.
+      const spindleGrow = spindles.map((x) => grower(x, "y", x.position.y > 0 ? -0.5 : 0.5));
       // Mirrors over the three window strips, hinged at the sunward end.
       const mirrors = [0, 1, 2].map((k) => {
         const th = 2 * Math.PI * (k / 3 + 0.25);
@@ -220,7 +258,8 @@ const habitat: Kind = (ctx) => {
         x.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), along);
         x.rotateY(th);
         spinner.add(x);
-        return x;
+        // A mirror unfurls from its hinge, along its length.
+        return grower(x, "y", -0.5);
       });
       return {
         shots: [
@@ -230,12 +269,23 @@ const habitat: Kind = (ctx) => {
         ],
         spinner,
         shells: [shell],
+        // Two fronts, the hull growing both ways from its middle ring.
+        front: {
+          parent: shell.outer,
+          at(j, time, built, out) {
+            const a = j * 2.4 + time * (0.08 + (j % 5) * 0.025);
+            const r = 1.05 + 0.04 * Math.sin(time * 0.7 + j);
+            const y = (j % 2 ? 1 : -1) * half * built + 0.05 * Math.sin(time * 0.5 + j * 1.7);
+            out.set(Math.sin(a) * r, y, Math.cos(a) * r);
+          },
+        },
         step(built, p) {
           shell.uniforms.uBuilt.value = built;
-          for (const c of caps) c.visible = built > 0.99;
-          for (const x of spindles) x.visible = built > 0.99;
-          mirrors.forEach((x, i) => {
-            x.visible = p > 0.5 + i * 0.05;
+          // The end caps close as the hull reaches them, then the spindles go on.
+          for (const g of capGrow) g(ramp(p, 0.4, 0.53));
+          for (const g of spindleGrow) g(ramp(p, 0.48, 0.6));
+          mirrors.forEach((g, i) => {
+            g(ramp(p, 0.5 + i * 0.05, 0.68 + i * 0.05));
           });
         },
         dispose() {
@@ -267,14 +317,20 @@ const habitat: Kind = (ctx) => {
           [0.07, R - 0.45, 0.07],
         );
         x.rotation.set(0, -a, Math.PI / 2);
-        return { x, a };
+        // Its local +y points at the hub: it grows outward from there.
+        return { x0: x, g: grower(x, "y", 0.5), a };
       });
       const fins = [-1, 1].map((k) => mesh(s.box, radiator, [0, k * 0.8, 0], [0.7, 0.22, 0.01]));
-      spinner.add(hub, spindle, ...spokes.map((x) => x.x), ...fins);
+      spinner.add(hub, spindle, ...fins);
+      for (const sp of spokes) spinner.add(sp.x0);
       // The mirror overhead, holding still while the ring turns.
       const annulus = bag.add(new T.RingGeometry(R * 0.45, R * 1.05, 120, 1).rotateX(-Math.PI / 2));
       const disc = mesh(annulus, mirror, [0, 1.5, -2.7], [0.8, 0.8, 0.8], [-0.85, 0, 0]);
       hab.add(disc);
+      const hubGrow = grower(hub);
+      const spindleGrow = grower(spindle, "y");
+      const finGrow = fins.map((f) => grower(f, "x"));
+      const discGrow = grower(disc);
       return {
         shots: [
           { at: 0, d: 1.5, az: 1.75, el: 0.38, target: [-0.38, 0.05, 1.96] },
@@ -283,16 +339,18 @@ const habitat: Kind = (ctx) => {
         ],
         spinner,
         shells: [shell],
+        front: { parent: shell.outer, at: ringFront(R, 0.22) },
         step(built, p) {
           shell.uniforms.uBuilt.value = built;
-          // A spoke goes in once the ring reaches it.
-          for (const { x, a } of spokes) {
+          hubGrow(ramp(p, 0.01, 0.09));
+          spindleGrow(ramp(p, 0.03, 0.13));
+          // A spoke reaches out from the hub once the ring has come round to it.
+          for (const { g, a } of spokes) {
             const at = (((Math.PI / 2 - a + Math.PI * 3) % (Math.PI * 2)) / (Math.PI * 2)) % 1;
-            x.visible = p > 0.08 && (built > at || built > 0.99);
+            g(ramp(p, 0.06, 0.14) * Math.max(ramp(built - at, 0, 0.07), ramp(built, 0.96, 1)));
           }
-          hub.visible = spindle.visible = p > 0.05;
-          for (const f of fins) f.visible = p > 0.3;
-          disc.visible = p > 0.55;
+          for (const g of finGrow) g(ramp(p, 0.26, 0.4));
+          discGrow(ramp(p, 0.5, 0.68));
         },
         dispose() {
           shell.dispose();
@@ -324,6 +382,8 @@ const habitat: Kind = (ctx) => {
       const spindle = mesh(s.cyl, m.dark, [0, 0, 0], [0.16, 6.4, 0.16]);
       const fins = [-1, 1].map((k) => mesh(s.box, radiator, [0, k * 3.4, 0], [1.1, 0.35, 0.01]));
       spinner.add(spindle, ...fins);
+      const spindleGrow = grower(spindle, "y");
+      const finGrow = fins.map((f) => grower(f, "x"));
       return {
         shots: [
           { at: 0, d: 3.2, az: 1.45, el: 0.12, target: [0, 0, 1] },
@@ -332,14 +392,28 @@ const habitat: Kind = (ctx) => {
         ],
         spinner,
         shells: [shell, ...rings],
+        // Two fronts, north and south, closing toward the poles.
+        front: {
+          parent: shell.outer,
+          at(j, time, built, out) {
+            const lat = (j % 2 ? 1 : -1) * built * 1.5708;
+            const a = j * 2.4 + time * (0.08 + (j % 5) * 0.025);
+            const r = R * 1.04;
+            out.set(
+              Math.cos(lat) * Math.cos(a) * r,
+              Math.sin(lat) * r,
+              Math.cos(lat) * Math.sin(a) * r,
+            );
+          },
+        },
         step(built, p) {
           shell.uniforms.uBuilt.value = built;
           rings.forEach((sh, i) => {
             sh.uniforms.uBuilt.value = Math.max(0.001, ramp(p, 0.45 + i * 0.1, 0.7 + i * 0.1));
             sh.outer.visible = sh.inner.visible = p > 0.45 + i * 0.1;
           });
-          spindle.visible = p > 0.05;
-          for (const f of fins) f.visible = p > 0.3;
+          spindleGrow(ramp(p, 0.02, 0.14));
+          for (const g of finGrow) g(ramp(p, 0.26, 0.4));
         },
         dispose() {
           shell.dispose();
@@ -376,6 +450,7 @@ const habitat: Kind = (ctx) => {
         return x;
       });
       spinner.add(...spokes);
+      const spokeGrow = spokes.map((x) => grower(x, "y", 0.5));
       const spine = mesh(s.cyl, m.dark, [-0.6, 0, 0], [0.12, 5.4, 0.12], [0, 0, Math.PI / 2]);
       const hub = mesh(s.cyl, m.dark, [1.4, 0, 0], [0.32, 0.5, 0.32], [0, 0, Math.PI / 2]);
       const tanks = [-0.1, 0.35, -0.55].flatMap((x) =>
@@ -400,7 +475,14 @@ const habitat: Kind = (ctx) => {
         twinkle: 0.4,
       });
       hab.add(flames.points);
-      const parts = [hub, ...tanks, ...radiators, ...arrays, ...engines];
+      // The parts bolted to the spine in turn: tanks swell, radiators and arrays unfold from it.
+      const parts = [
+        grower(hub),
+        ...tanks.map((x) => grower(x)),
+        ...radiators.map((x) => grower(x, "z", x.position.z > 0 ? -0.5 : 0.5)),
+        ...arrays.map((x) => grower(x, "y", x.position.y > 0 ? -0.5 : 0.5)),
+        ...engines.map((x) => grower(x)),
+      ];
       return {
         shots: [
           { at: 0, d: 2.6, az: 0.55, el: 0.3, target: [1.36, 0, -0.35] },
@@ -409,13 +491,15 @@ const habitat: Kind = (ctx) => {
         ],
         spinner,
         shells: [shell],
+        front: { parent: shell.outer, at: ringFront(R, 0.13) },
         step(built, p, time, px) {
           shell.uniforms.uBuilt.value = built;
-          spokes.forEach((x, i) => {
-            x.visible = built > i / 4;
+          spokeGrow.forEach((g, i) => {
+            g(Math.max(ramp(built - i / 4, 0, 0.08), ramp(built, 0.96, 1)));
           });
-          parts.forEach((x, i) => {
-            x.visible = i === 0 || p > 0.08 + (i / parts.length) * 0.4;
+          parts.forEach((g, i) => {
+            const at = 0.08 + (i / parts.length) * 0.4;
+            g(i === 0 ? 1 : ramp(p, at - 0.04, at + 0.05));
           });
           flames.built.value = ramp(p, 0.5, 0.6);
           flames.update(time, px);
@@ -489,6 +573,7 @@ const habitat: Kind = (ctx) => {
         housePos.push(pos.x * 1.02, h + 0.02, pos.z * 1.02);
       }
       hab.add(houses);
+      const houseGrow = growable(T, houses, -0.5);
       const windows = makeDots(ctx, {
         positions: housePos,
         born: housePos.filter((_, i) => i % 3 === 0).map((_, i) => i / HOUSES),
@@ -520,6 +605,104 @@ const habitat: Kind = (ctx) => {
       const hubPost = mesh(s.cyl, m.dark, [0, -0.15, 0], [0.04, 0.3, 0.04]);
       spinner.add(ringMesh, ...pods);
       hab.add(hubPost);
+      const ringGrow = grower(ringMesh);
+      const podGrow = pods.map((x) => grower(x));
+      const postGrow = grower(hubPost, "y", -0.5);
+      // The loops: a water main round the floor through the recycler, convection cells of air
+      // rising over the warm middle and sinking at the cold glass, and the make-up water piped
+      // in from outside through the berm. Built only for a dome that shows them.
+      const loopRig = loops
+        ? (() => {
+            const recyclerAt = new T.Vector3(-0.35, 0, -0.72);
+            const tanks = [0, 1, 2].map((i) => {
+              const a = (i / 3) * Math.PI * 2 + 0.4;
+              const x = mesh(
+                s.cyl,
+                m.tank,
+                [recyclerAt.x + Math.cos(a) * 0.07, 0.092, recyclerAt.z + Math.sin(a) * 0.07],
+                [0.075, 0.16, 0.075],
+              );
+              hab.add(x);
+              return grower(x, "y", -0.5);
+            });
+            const waterPts: THREE.Vector3[] = [];
+            const a0 = Math.atan2(recyclerAt.z, recyclerAt.x);
+            for (let k = 0; k <= 120; k++) {
+              const a = a0 + (k / 120) * Math.PI * 2;
+              waterPts.push(new T.Vector3(Math.cos(a) * 0.8, 0.035, Math.sin(a) * 0.8));
+            }
+            const water = makeRibbons(ctx, [{ points: waterPts }], {
+              colour: "#4cc3ff",
+              pulse: "#d8f4ff",
+              width: 1.7,
+              pulses: 12,
+              speed: 0.05,
+              base: 0.5,
+            });
+            const air = makeRibbons(
+              ctx,
+              [0.5, 2.6, 4.7].map((phi, i) => {
+                const out = new T.Vector3(Math.cos(phi), 0, Math.sin(phi));
+                const pts: THREE.Vector3[] = [];
+                // Up the inner side, out over the top, down the outer side, back along the floor.
+                for (let k = 0; k <= 64; k++) {
+                  const th = Math.PI + (k / 64) * Math.PI * 2;
+                  const rr = 0.9 - 0.42 * Math.cos(th - Math.PI);
+                  const y = 0.6 - 0.42 * Math.sin(th);
+                  pts.push(out.clone().multiplyScalar(rr).setY(y));
+                }
+                return { points: pts, born: i * 0.3, seed: i * 0.31 };
+              }),
+              {
+                colour: "#bff5d8",
+                pulse: "#ffffff",
+                width: 1.3,
+                pulses: 4,
+                speed: 0.07,
+                base: 0.26,
+              },
+            );
+            const makeUp = makeFlow(ctx, {
+              count: 160,
+              colour: "#9fe0ff",
+              colourB: "#e8f8ff",
+              size: 0.02,
+              minPx: 1.5,
+              maxPx: 5,
+              rate: 0.08,
+              width: 0.012,
+              seed: 311,
+              gain: 1.6,
+            });
+            makeUp.from.copy(recyclerAt).normalize().multiplyScalar(2.1).setY(0.02);
+            makeUp.to.copy(recyclerAt).setY(0.06);
+            makeUp.bend.set(0, 0.12, 0);
+            hab.add(water.mesh, air.mesh, makeUp.points);
+            return {
+              // The recycler goes in once the first houses are up; the water main is laid round
+              // from it and the air starts moving once the dome is sealed; as the loop closes the
+              // make-up stream from outside thins to a trickle.
+              step(p: number, time: number, px: number) {
+                tanks.forEach((g, i) => {
+                  g(ramp(p, 0.18 + i * 0.04, 0.3 + i * 0.04));
+                });
+                water.reveal.value = 1.02 * ramp(p, 0.28, 0.8);
+                water.update(time);
+                air.built.value = 0.62 * ramp(p, 0.42, 0.8) + 0.02;
+                air.on.value = ramp(p, 0.4, 0.5);
+                air.update(time);
+                makeUp.on.value = ramp(p, 0.26, 0.36);
+                makeUp.share.value = 1 - 0.88 * ramp(p, 0.5, 0.95);
+                makeUp.update(time, px);
+              },
+              dispose() {
+                water.dispose();
+                air.dispose();
+                makeUp.dispose();
+              },
+            };
+          })()
+        : undefined;
       // The glass.
       const glassGeo = bag.add(new T.SphereGeometry(R, 96, 32, 0, Math.PI * 2, 0, Math.PI / 2));
       const glassU = {
@@ -552,23 +735,40 @@ const habitat: Kind = (ctx) => {
         ],
         spinner,
         shells: [floor],
+        // The glass goes up from the ground in rings; the robots work round the top edge.
+        front: {
+          parent: glass,
+          at(j, time, built, out) {
+            const y = Math.min(R * 0.98, built * R);
+            const a = j * 2.4 + time * (0.06 + (j % 5) * 0.02);
+            const r = Math.sqrt(Math.max(0, R * R - y * y)) * 1.03 + 0.02;
+            out.set(Math.cos(a) * r, y + 0.02 * Math.sin(time * 0.9 + j), Math.sin(a) * r);
+          },
+        },
         step(built, p, time, px) {
-          houses.count = Math.max(2, Math.round(HOUSES * ramp(p, 0.05, 0.65)));
+          // Houses go up one after another round the reactor, each rising from its footing.
+          const nh = Math.max(2, HOUSES * ramp(p, 0.05, 0.65));
+          for (let i = 0; i < HOUSES; i++) houseGrow.set(i, ramp(nh - i, 0, 1));
           windows.built.value = ramp(p, 0.35, 0.9);
           windows.update(time, px);
-          ringMesh.visible = p > 0.3;
-          for (const x of pods) x.visible = p > 0.35;
+          postGrow(ramp(p, 0.22, 0.3));
+          ringGrow(ramp(p, 0.28, 0.4));
+          podGrow.forEach((g, i) => {
+            g(ramp(p, 0.36 + i * 0.03, 0.44 + i * 0.03));
+          });
           glassU.uCutCos.value = floor.uniforms.uCutCos.value;
           camera.getWorldPosition(glassU.uCam.value);
           ground.update(time, camera);
           // Relief scaled to this large a world, so the craters near the dome read.
           ground.uniforms.uBump.value = 25;
           glassU.uBuilt.value = built;
+          loopRig?.step(p, time, px);
         },
         dispose() {
           floor.dispose();
           windows.dispose();
           ground.dispose();
+          loopRig?.dispose();
         },
       };
     },
@@ -576,6 +776,20 @@ const habitat: Kind = (ctx) => {
 
   const b = builds[type]();
   const pose = shotPath(T, b.shots);
+  // The robots at the front: welding sparks that flicker as they work, gone once the hull is whole.
+  const drones = makeDots(ctx, {
+    positions: new Float32Array(DRONES * 3),
+    born: new Float32Array(DRONES),
+    colour: "#ffe2b8",
+    colourB: accent,
+    size: type === "ship" ? 0.012 : 0.02,
+    minPx: 1.5,
+    maxPx: 5,
+    gain: 1.8,
+    twinkle: 0.7,
+  });
+  b.front.parent.add(drones.points);
+  const dv = new T.Vector3();
   let angle = 0;
   let last = 0;
   const size = new T.Vector2();
@@ -588,9 +802,11 @@ const habitat: Kind = (ctx) => {
       camera.getWorldPosition(mirrorU.uCam.value);
       placeEarth();
       earth.update(time * 0.3, camera);
-      // The hull goes up section by section; it turns only once it is whole.
+      // The hull goes up section by section; it spins up to gravity only once it is whole. Until
+      // then it turns very slowly, as a craft under construction rolls to share out the Sun's heat.
       const built = mix(0.07, 1, ramp(p, 0, 0.5));
-      const omega = spin * 0.45 * ramp(p, 0.45, 0.75);
+      // A cast hull's form spins at its working rate from the first pour: the spin is what casts it.
+      const omega = slag ? spin * 0.45 : Math.max(0.012, spin * 0.45 * ramp(p, 0.45, 0.75));
       angle += omega * Math.max(0, time - last);
       last = time;
       b.spinner.rotation.y = angle;
@@ -602,13 +818,24 @@ const habitat: Kind = (ctx) => {
         sh.uniforms.uGreen.value = g;
         sh.uniforms.uLights.value = lights;
         sh.uniforms.uCutCos.value = open > 0 ? mix(1, cutCos, open) : 2;
+        // The last pour cools once the hull is whole.
+        sh.uniforms.uSlag.value = slag ? 1 - ramp(p, 0.5, 0.66) : 0;
         sh.aim(cutWorld, camera);
       }
-      b.step(built, p, time, pixelScale(ctx, size));
+      const px = pixelScale(ctx, size);
+      b.step(built, p, time, px);
+      const working = 1 - ramp(built, 0.95, 1);
+      for (let j = 0; j < DRONES; j++) {
+        b.front.at(j, time, built, dv);
+        drones.move(j, dv.x, dv.y, dv.z);
+        drones.setOn(j, working);
+      }
+      drones.update(time, px);
     },
     dispose() {
       sky.dispose();
       earth.dispose();
+      drones.dispose();
       b.dispose();
       bag.dispose();
     },

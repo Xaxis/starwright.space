@@ -29,8 +29,8 @@ exists:
   - text: Starcloud's first commercial satellite, Starcloud-2, is to carry a GPU cluster with persistent storage and its own thermal and power systems, fully operating in sun-synchronous orbit by 2027.
     url: https://www.starcloud.com/starcloud-2
     year: 2026
-  - text: In January 2026 SpaceX filed plans with the US Federal Communications Commission for millions of satellites to carry cloud and AI computing into orbit.
-    url: https://en.wikipedia.org/wiki/Space-based_data_center
+  - text: In January 2026 SpaceX applied to the US Federal Communications Commission to launch and operate up to one million satellites as an orbital data center system.
+    url: https://docs.fcc.gov/public/attachments/DA-26-113A1.pdf
     year: 2026
 gap: >-
   The first orbital computers carry one GPU or four TPUs, about a kilowatt. A gigawatt is a

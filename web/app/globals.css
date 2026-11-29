@@ -36,6 +36,8 @@
   --measure: 42rem;
   --wide: 78rem;
   --gutter: clamp(1.25rem, 4vw, 2.75rem);
+  /* One easing for things settling into place, used by every transition that moves. */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --font-serif: var(--font-newsreader), "Iowan Old Style", Georgia, serif;
   --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, monospace;
@@ -55,7 +57,7 @@
     --muted: #625e58;
     --faint: #6b6761;
     --series-earth: #2a78d6;
-    --series-space: #eb6834;
+    --series-space: #e85317;
     --accent: #8a5a12;
     --accent-strong: #6b4307;
     --accent-soft: rgba(138, 90, 18, 0.09);
@@ -65,7 +67,7 @@
     --invented: #7a3fc4;
     --design: #67636f;
     --later: #b3261e;
-    --sooner: #157a52;
+    --sooner: #147650;
     --shadow: 0 18px 50px rgba(60, 40, 10, 0.14);
   }
 }
@@ -83,7 +85,7 @@
   --muted: #625e58;
   --faint: #6b6761;
   --series-earth: #2a78d6;
-  --series-space: #eb6834;
+  --series-space: #e85317;
   --accent: #8a5a12;
   --accent-strong: #6b4307;
   --accent-soft: rgba(138, 90, 18, 0.09);
@@ -93,7 +95,7 @@
   --invented: #7a3fc4;
   --design: #67636f;
   --later: #b3261e;
-  --sooner: #157a52;
+  --sooner: #147650;
   --shadow: 0 18px 50px rgba(60, 40, 10, 0.14);
 }
 
@@ -157,6 +159,10 @@ a:hover {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 1px;
+}
+/* The stage is dark in either theme: its controls take the scene's gold, not the page's accent. */
+.scene-stage :focus-visible {
+  outline-color: #ebc47c;
 }
 
 code,
@@ -395,6 +401,26 @@ input[type="range"]:disabled {
 
 .menu-panel:popover-open {
   display: grid;
+}
+/* The menu drops a little into place as it opens and lifts away as it closes. */
+.menu-panel {
+  opacity: 0;
+  translate: 0 -0.4rem;
+  transition:
+    opacity 0.18s var(--ease-out),
+    translate 0.18s var(--ease-out),
+    overlay 0.18s allow-discrete,
+    display 0.18s allow-discrete;
+}
+.menu-panel:popover-open {
+  opacity: 1;
+  translate: 0 0;
+}
+@starting-style {
+  .menu-panel:popover-open {
+    opacity: 0;
+    translate: 0 -0.4rem;
+  }
 }
 
 .menu-panel a {
@@ -703,9 +729,16 @@ main.section > section {
   display: block;
   object-fit: cover;
 }
+/* One canvas serves every scene on the page. It stays hidden while it joins a scene, so the scene
+   it left never shows in the new place, then fades in over the new scene's last still frame. */
 .scene-canvas {
-  z-index: 0;
+  z-index: 1;
   touch-action: pan-y;
+  opacity: 0;
+  transition: opacity 0.6s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+.scene[data-mode="live"] .scene-canvas {
+  opacity: 1;
 }
 .scene-dialog .scene-canvas {
   touch-action: none;
@@ -833,6 +866,21 @@ main.section > section {
   font: 400 0.92rem / 1.5 var(--font-sans);
   color: var(--text-soft);
 }
+/* A new beat's words rise a little into place; the figure it names follows. */
+@keyframes story-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+}
+.story-title,
+.story-text,
+.scene-meter {
+  animation: story-in 0.55s var(--ease-out) both;
+}
+.story-text {
+  animation-delay: 0.07s;
+}
 .story-controls {
   display: flex;
   align-items: center;
@@ -887,6 +935,7 @@ main.section > section {
   width: 1px;
   height: 0.6rem;
   background: var(--line-strong);
+  transition: background-color 0.3s;
 }
 .story-mark.is-past {
   background: var(--accent);
@@ -1182,7 +1231,7 @@ main.section > section {
   width: 2.25rem;
   height: 1px;
   background: var(--area, var(--accent));
-  transition: width 0.35s ease;
+  transition: width 0.4s var(--ease-out);
 }
 .card:hover {
   color: inherit;
@@ -1655,6 +1704,8 @@ main.section .sources {
 }
 .ledger-note {
   color: var(--muted);
+  /* Notes quote URLs and long identifiers, which must wrap on a phone. */
+  overflow-wrap: anywhere;
 }
 .formula {
   display: block;
@@ -1996,4 +2047,17 @@ main.section > .floor {
 .scene + .rungs,
 .scene + .cards {
   margin-top: clamp(2rem, 4vw, 3rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-canvas,
+  .menu-panel,
+  .card::before {
+    transition: none;
+  }
+  .story-title,
+  .story-text,
+  .scene-meter {
+    animation: none;
+  }
 }

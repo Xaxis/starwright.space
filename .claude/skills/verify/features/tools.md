@@ -2,12 +2,14 @@
 
 Check the writing, look at scenes, render the share card and icons, and deploy.
 
-<!-- covers: cli:style, cli:shot, cli:explore, cli:og, cli:icons, cli:deploy -->
+<!-- covers: cli:style, cli:shot, cli:explore, cli:motion, cli:layout, cli:og, cli:icons, cli:deploy -->
 
 ## Sub-features
 
 - style: `node tools/style.ts` fails on em or spaced en dashes in tracked files and on model numbers copied by hand into data prose.
 - shot: `tools/shot.ts URL OUT.png [--size WxH] [--progress a,b,c] [--full] [--motion]` screenshots a page, optionally at points of its scene's story.
+- motion: `tools/motion.ts URL... [--steps 40] [--size 480x300]` steps each page's first live story 0 to 1 under reduced motion and prints, per page, how much of the frame each step changes, pops, still stretches, the darkest frame and where, the story's total change, the draw time and page and console errors (see [scenes](scenes.md)).
+- layout: `tools/layout.ts BASE PATH... [--widths 360,1280]` opens each page at a phone and a desktop width and prints, per page, anything that runs past the page edge outside a scrolling box, the h1 count, skipped heading levels, unnamed links, buttons and inputs, and images without alt. Exit 1 on any failure. Proof: every line `"pass":true` for `/ /ladder /ladder/k08 /capabilities /capabilities/<id> /inventions /inventions/<id> /domains/<id> /tower /builder /numbers /sources /about /start /explore /no-such-page`.
 - explore: `tools/explore.ts URL...` opens each page's "Explore in 3D", checks the canvas is in the full-screen view and lit, closes it and checks the canvas is back on the page; exits 1 if any page fails.
 - og: `tools/og.ts [url] [progress]` writes web/app/opengraph-image.png (1200 x 630) and its alt text from the hero.
 - icons: `tools/icons.ts` renders web/app/icon.svg into apple-icon.png and favicon.ico.

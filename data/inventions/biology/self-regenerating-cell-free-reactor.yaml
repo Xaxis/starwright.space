@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: machine
   focus: A flow reactor whose internal machinery visibly rebuilds itself as product streams out.
-  params: { shape: membrane, spin: 0.4 }
+  params: { shape: membrane, spin: 0.4, act: rebuild }

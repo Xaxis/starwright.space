@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: field
   focus: A row of fermenters each pouring out a balanced, near-complete food base.
-  params: { unit: tank, count: 120, terrain: plain }
+  params: { unit: tank, count: 120, terrain: plain, pour: true }

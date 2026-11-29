@@ -82,4 +82,4 @@ risks: >-
 scene:
   kind: machine
   focus: A gantry of glowing torches building one large steel frame, a roller following each.
-  params: { shape: printer, spin: 0.3 }
+  params: { shape: printer, spin: 0.3, act: frame }

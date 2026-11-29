@@ -42,4 +42,4 @@ inventions: [zero-brine-desalinator, atmospheric-harvester]
 scene:
   kind: globe
   focus: Desert coasts lined with desalination plants, their water piped inland to farms turning green.
-  params: { green: 0.5, look: coasts }
+  params: { green: 0.5, look: coasts, desal: 1 }

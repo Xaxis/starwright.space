@@ -43,4 +43,4 @@ inventions: [thermal-cascade-swarm]
 scene:
   kind: swarm
   focus: The swarm at {swarm-radius} from the Sun, its inner ring bright with sunlight and a dimmer, colder shell of computers outside it.
-  params: { built: 0.7, radiusAu: 0.6, mercury: true }
+  params: { built: 0.7, radiusAu: 0.6, mercury: true, coldK: 170 }

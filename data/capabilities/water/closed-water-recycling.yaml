@@ -49,4 +49,4 @@ inventions: [full-closure-water-loop]
 scene:
   kind: habitat
   focus: A habitat's water cycling from waste to pure and back, with only a trickle of make-up.
-  params: { type: dome, spin: 0.3, green: 0.5 }
+  params: { type: dome, spin: 0.3, green: 0.5, loops: true }

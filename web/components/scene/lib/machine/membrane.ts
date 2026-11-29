@@ -2,16 +2,20 @@
  * A membrane flow cell on its stand: two clear chambers clamped either side of a membrane in a
  * steel frame, end plates with their ports, a feed pump, and a flask filling with product. On
  * the feed side molecules of two sizes tumble about; the small ones slip through the membrane's
- * pores, glowing as they pass, while the large ones bounce back. The fleet is a plant of cells.
+ * pores, glowing as they pass, while the large ones bounce back, and product drips from the
+ * outlet into the flask. The fleet is a plant of cells.
  */
 import type * as THREE from "three";
 import { type Kit, type Model, ramp } from "./kit.ts";
+import reactor from "./reactor.ts";
 
 const AX = 1.25;
 const HALF = 1.15;
 const SIDE = 1.1;
 
 export default function membrane(kit: Kit): Model {
+  // A self-repairing flow reactor shares the membrane cell's place in the data, not its parts.
+  if (kit.act === "rebuild") return reactor(kit);
   const { T, m } = kit;
   const root = new T.Group();
 
@@ -60,7 +64,7 @@ export default function membrane(kit: Kit): Model {
     [0, Math.PI / 2, 0],
   );
   sheet.renderOrder = 2;
-  kit.part(sheet, [0, 1.8, 0], [0, 0, 0.6], 3);
+  kit.part(sheet, [0, 1.1, 0], [0, 0, 0.6], 3);
 
   // The clamping frame round it.
   const frame = kit.group(root, [0, AX, 0]);
@@ -69,7 +73,7 @@ export default function membrane(kit: Kit): Model {
     kit.mesh(bar, m.steel, frame, [0, s * (SIDE / 2 + 0.06), 0]);
     kit.mesh(bar, m.steel, frame, [0, 0, s * (SIDE / 2 + 0.06)], [Math.PI / 2, 0, 0]);
   }
-  kit.part(frame, [0, 2.4, 0], [0, 0.6, 0], 2);
+  kit.part(frame, [0, 1.5, 0], [0, 0.6, 0], 2);
 
   // The two chambers, end plates and ports.
   const chamber = kit.box(HALF - 0.08, SIDE, SIDE, 0.04);
@@ -120,7 +124,7 @@ export default function membrane(kit: Kit): Model {
     m.rubber,
     pump,
   );
-  kit.part(pump, [-0.8, 0, 0.8], [0, 0.8, 0], 4);
+  kit.part(pump, [-0.6, 0, 0.5], [0, 0.8, 0], 4);
   const flask = kit.group(root, [1.75, 0.08, 0.1]);
   const glassProfile: [number, number][] = [
     [0.0, 0.0],
@@ -157,7 +161,13 @@ export default function membrane(kit: Kit): Model {
     m.rubber,
     flask,
   );
-  kit.part(flask, [0.8, 0, 0.6], [0, -0.6, 0], 4.5);
+  kit.part(flask, [0.6, 0, 0.4], [0, -0.6, 0], 4.5);
+  // Drops of product falling from the outlet to the liquid's surface: on the machine itself only.
+  const nDrops = 3;
+  const drops = new T.InstancedMesh(kit.keep(new T.SphereGeometry(0.022, 8, 6)), liquid, nDrops);
+  drops.renderOrder = 3;
+  kit.solo(drops);
+  flask.add(drops);
 
   // Molecules: drawn on the machine itself only.
   const nSmall = kit.count(90, 30);
@@ -208,16 +218,21 @@ export default function membrane(kit: Kit): Model {
       const t = time * kit.speed * 0.6 + p * 4;
       const on = ramp(p, 0.12, 0.3);
       sheetMat.emissiveIntensity = (0.35 + 1.1 * run) * kit.fade;
-      sSeeds.forEach(([a, b, c, d], i) => {
+      for (let i = 0; i < sSeeds.length; i++) {
+        const [a, b, c, d] = sSeeds[i] as number[];
         // Across the cell, left to right, wandering a little; brightest while in the membrane.
+        // Each enters at the feed end and leaves at the product end, growing and shrinking there
+        // rather than jumping from one end to the other.
         const s = ((a as number) + t * (0.12 + 0.1 * (d as number))) % 1;
         const x = -HALF + 0.08 + s * (2 * HALF - 0.16);
         const y = ((b as number) * 2 - 1) * span + Math.sin(t * 3 + i) * 0.05;
         const z = ((c as number) * 2 - 1) * span + Math.cos(t * 2.6 + i) * 0.05;
         const pass = Math.exp(-((x / 0.08) ** 2));
-        place(small, i, x, y, z, on * (1 + 1.4 * pass));
-      });
-      bSeeds.forEach(([a, b, c, d], i) => {
+        const ends = ramp(s, 0, 0.06) * (1 - ramp(s, 0.94, 1));
+        place(small, i, x, y, z, on * ends * (1 + 1.4 * pass));
+      }
+      for (let i = 0; i < bSeeds.length; i++) {
+        const [a, b, c, d] = bSeeds[i] as number[];
         // Back and forth on the feed side, turned away at the membrane.
         const s = ((a as number) + t * (0.1 + 0.08 * (d as number))) % 1;
         const tri = 1 - Math.abs(2 * s - 1);
@@ -225,12 +240,21 @@ export default function membrane(kit: Kit): Model {
         const y = ((b as number) * 2 - 1) * span + Math.sin(t * 2 + i) * 0.04;
         const z = ((c as number) * 2 - 1) * span + Math.cos(t * 1.7 + i) * 0.04;
         place(big, i, x, y, z, on);
-      });
+      }
       small.instanceMatrix.needsUpdate = true;
       big.instanceMatrix.needsUpdate = true;
       const level = 0.04 + 0.26 * ramp(p, 0.25, 0.95);
       fill.scale.set(1, level, 1);
       fill.position.y = 0.01 + level / 2;
+      // Each drop swells at the outlet, lets go, falls faster and faster and is lost in the liquid.
+      const surface = 0.01 + level;
+      for (let i = 0; i < nDrops; i++) {
+        const f = (((t * 0.5 + i / nDrops) % 1) + 1) % 1;
+        const fall = Math.min(1, Math.max(0, (f - 0.55) / 0.3)) ** 2;
+        const y = 0.7 - (0.7 - surface) * fall;
+        place(drops, i, 0, y - AX, 0, run * ramp(f, 0, 0.5) * (1 - ramp(f, 0.84, 0.88)));
+      }
+      drops.instanceMatrix.needsUpdate = true;
     },
   };
 }

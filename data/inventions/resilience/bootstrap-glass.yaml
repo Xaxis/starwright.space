@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: lattice
   focus: The glass's atoms, then the marks written in it, from those you can see to those only light can read.
-  params: { structure: silicate, defects: 0.15 }
+  params: { structure: glass, defects: 0.15 }

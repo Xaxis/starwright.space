@@ -53,8 +53,8 @@ export function orbitView(
 export const grouped = (n: number) => Math.round(n).toLocaleString("en-GB");
 
 /**
- * The centre and spread of the first k points of a list (x, y, z triples), for any k, from prefix
- * sums built once.
+ * The centre and spread of the first k points of a list (x, y, z triples), for any k, blending
+ * between whole counts, from prefix sums built once.
  */
 export function crowd(xyz: Float32Array | number[]): (k: number) => { centre: V3; radius: number } {
   const n = Math.floor(xyz.length / 3);
@@ -71,13 +71,25 @@ export function crowd(xyz: Float32Array | number[]): (k: number) => { centre: V3
     sz[i + 1] = (sz[i] as number) + z;
     sq[i + 1] = (sq[i] as number) + x * x + y * y + z * z;
   }
-  return (kf: number) => {
-    const k = Math.max(1, Math.min(n, Math.round(kf)));
+  const at = (k: number) => {
     const cx = (sx[k] as number) / k;
     const cy = (sy[k] as number) / k;
     const cz = (sz[k] as number) / k;
     const ms = (sq[k] as number) / k - (cx * cx + cy * cy + cz * cz);
-    return { centre: [cx, cy, cz], radius: Math.sqrt(Math.max(0, ms)) };
+    return { cx, cy, cz, r: Math.sqrt(Math.max(0, ms)) };
+  };
+  // Between whole counts the frame blends smoothly, so a camera framing a growing crowd glides
+  // rather than jumping each time another member joins.
+  return (kf: number) => {
+    const k0 = Math.max(1, Math.min(n, Math.floor(kf)));
+    const k1 = Math.min(n, k0 + 1);
+    const t = ramp(kf, k0, k0 + 1);
+    const a = at(k0);
+    const b = at(k1);
+    return {
+      centre: [mix(a.cx, b.cx, t), mix(a.cy, b.cy, t), mix(a.cz, b.cz, t)],
+      radius: mix(a.r, b.r, t),
+    };
   };
 }
 

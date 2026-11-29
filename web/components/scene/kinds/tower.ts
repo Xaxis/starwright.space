@@ -1,9 +1,9 @@
 /**
  * The Tower: every capability the climb needs, as one structure. Each floor is a rung of the ladder,
  * each spoke an area; a capability sits where its area meets the rung it is first needed on, and
- * lines rise from what it needs. The story climbs floor by floor: capabilities light as their rung
- * is reached and power runs up the links that feed them. Point at a capability to name it; click
- * to open it.
+ * lines rise from what it needs. The story climbs floor by floor: a band of gold light rises with
+ * the climb, capabilities flare as their rung is reached and then glow, and power runs up the links
+ * that feed them and as sparks up the core. Point at a capability to name it; click to open it.
  */
 import type * as THREE from "three";
 import { glowTexture } from "../lib/bodies.ts";
@@ -62,6 +62,34 @@ void main() {
   float pulse = pow(max(0.0, 1.0 - abs(fract(vT * 1.5 - uTime * 0.45) - 0.5) * 6.0), 2.0);
   float a = (0.06 + vLit * (0.22 + 0.9 * pulse)) * vWeight;
   gl_FragColor = vec4(vColour * a * (0.6 + 1.6 * pulse * vLit), a);
+  ${FRAG_TAIL}
+}`;
+
+const FRONT_VERT = /* glsl */ `
+${VERT_HEAD}
+varying vec2 vXZ;
+void main() {
+  vXZ = position.xz;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  ${VERT_TAIL}
+}`;
+
+const FRONT_FRAG = /* glsl */ `
+${FRAG_HEAD}
+uniform float uTime;
+uniform float uRing;
+uniform float uGain;
+uniform vec3 cGold;
+varying vec2 vXZ;
+void main() {
+  // Brightest on the floors' ring, soft either side, with a brighter arc going slowly round.
+  float r = length(vXZ);
+  float x = (r - uRing) / 0.45;
+  float band = exp(-x * x);
+  float a = atan(vXZ.y, vXZ.x);
+  float sweep = pow(max(0.5 + 0.5 * cos(a - uTime * 0.3), 0.0), 6.0);
+  float k = band * (0.3 + 0.7 * sweep) * uGain;
+  gl_FragColor = vec4(cGold * k, k);
   ${FRAG_TAIL}
 }`;
 
@@ -271,8 +299,12 @@ const tower: Kind = (ctx) => {
     const a = ((i + 0.5) / nd) * Math.PI * 2;
     const c = colours[i] ?? tmp;
     spoke.push(Math.cos(a) * R, -0.4, Math.sin(a) * R, Math.cos(a) * R, top + 0.6, Math.sin(a) * R);
-    spokeCol.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    const k = focus === undefined || i === focus ? 1 : 0.25;
+    spokeCol.push(c.r * k, c.g * k, c.b * k, c.r * k, c.g * k, c.b * k);
     const t = textSprite(T, d.title, d.colour, 0.34, 500);
+    // With one area brought forward, the other names step back with their spokes.
+    (t.sprite.material as THREE.SpriteMaterial).opacity =
+      focus === undefined || i === focus ? 1 : 0.3;
     t.sprite.position.set(Math.cos(a) * (R + 0.2), top + 1.0, Math.sin(a) * (R + 0.2));
     scene.add(t.sprite);
     disposers.push(t.dispose);
@@ -316,6 +348,56 @@ const tower: Kind = (ctx) => {
     beamGeo.dispose();
     beamMat.dispose();
     headMat.dispose();
+  });
+
+  // The climb's front: a band of light at the level reached, so the rise reads between floors.
+  const frontGeo = new T.RingGeometry(R - 0.6, R + 2.4, 128, 1);
+  frontGeo.rotateX(-Math.PI / 2);
+  const frontU = {
+    uTime: { value: 0 },
+    uRing: { value: R + 1.4 },
+    uGain: { value: 0 },
+    cGold: { value: new T.Color("#f3c463").multiplyScalar(1.3) },
+  };
+  const frontMat = new T.ShaderMaterial({
+    vertexShader: FRONT_VERT,
+    fragmentShader: FRONT_FRAG,
+    uniforms: frontU,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+  });
+  const front = new T.Mesh(frontGeo, frontMat);
+  scene.add(front);
+  disposers.push(() => {
+    frontGeo.dispose();
+    frontMat.dispose();
+  });
+
+  // Sparks rising up the core to the climb's head, each at its own slow pace.
+  const SPARKS = Math.round(24 + 40 * ctx.detail);
+  const sparkSeed = Array.from({ length: SPARKS }, (_, i) => (i * 0.618034) % 1);
+  const sparkPos = new Float32Array(SPARKS * 3);
+  const sparkCol = new Float32Array(SPARKS * 3);
+  const sparkGeo = new T.BufferGeometry();
+  sparkGeo.setAttribute("position", new T.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute("color", new T.BufferAttribute(sparkCol, 3));
+  const sparkMat = new T.PointsMaterial({
+    size: 0.32,
+    map: glowTexture(ctx),
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  });
+  const sparks = new T.Points(sparkGeo, sparkMat);
+  sparks.frustumCulled = false;
+  scene.add(sparks);
+  const gold = new T.Color("#ffd98a");
+  disposers.push(() => {
+    sparkGeo.dispose();
+    sparkMat.dispose();
   });
 
   const at = (i: number) => i / (n - 1);
@@ -368,28 +450,50 @@ const tower: Kind = (ctx) => {
       const level = p * (n - 1);
       edgeU.uTime.value = time;
       edgeU.uLevel.value = level;
-      data.nodes.forEach((node, i) => {
+      for (let i = 0; i < data.nodes.length; i++) {
+        const node = data.nodes[i] as TowerData["nodes"][number];
         const on = ramp(level, node.s - 0.7, node.s);
+        // A capability flares as its rung is reached, then settles to a steady glow.
+        const flare = on * (1 - on) * 4;
         const c = colours[node.d] ?? tmp;
         const w = weight(node.d);
         const k = (0.18 + on * 0.82) * (0.35 + 0.65 * w);
-        cores.setColorAt(i, tmp.copy(c).multiplyScalar(k * (1 + on * 0.6)));
-        const glow = on * (0.75 + 0.25 * Math.sin(time * 1.7 + i * 2.3)) * 1.4 * w;
+        cores.setColorAt(i, tmp.copy(c).multiplyScalar(k * (1 + on * 0.6 + flare * 0.8)));
+        const glow = (on * (0.75 + 0.25 * Math.sin(time * 1.7 + i * 2.3)) + flare * 1.3) * 1.4 * w;
         glowCol[i * 3] = c.r * glow;
         glowCol[i * 3 + 1] = c.g * glow;
         glowCol[i * 3 + 2] = c.b * glow;
-      });
+      }
       if (cores.instanceColor) cores.instanceColor.needsUpdate = true;
       (glowGeo.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
-      floors.forEach((f, s) => {
+      for (let s = 0; s < floors.length; s++) {
+        const f = floors[s] as (typeof floors)[number];
         const on = ramp(level, s - 0.7, s);
         f.mat.opacity = 0.08 + on * 0.3;
         (f.label.material as THREE.SpriteMaterial).opacity = 0.35 + on * 0.65;
-      });
+      }
       const h = Math.max(0.05, Math.min(level, n - 1) * FLOOR + 0.3);
       beam.scale.set(1, h, 1);
       head.position.set(0, h, 0);
       head.scale.setScalar(2 + Math.sin(time * 2) * 0.2);
+      front.position.y = Math.min(level, n - 1) * FLOOR;
+      frontU.uTime.value = time;
+      // Softer when one area is brought forward, so the band does not outshine it.
+      frontU.uGain.value = (focus === undefined ? 0.9 : 0.6) * (1 - 0.45 * ramp(p, 0.86, 1));
+      for (let i = 0; i < SPARKS; i++) {
+        const sd = sparkSeed[i] as number;
+        const t = (sd + time * (0.05 + 0.05 * ((sd * 7.31) % 1))) % 1;
+        const a = sd * 40 + time * 0.6;
+        sparkPos[i * 3] = Math.cos(a) * 0.12;
+        sparkPos[i * 3 + 1] = t * h;
+        sparkPos[i * 3 + 2] = Math.sin(a) * 0.12;
+        const fade = ramp(t, 0, 0.1) * (1 - ramp(t, 0.8, 1)) * 0.9;
+        sparkCol[i * 3] = gold.r * fade;
+        sparkCol[i * 3 + 1] = gold.g * fade;
+        sparkCol[i * 3 + 2] = gold.b * fade;
+      }
+      (sparkGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      (sparkGeo.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
     },
     pick(ray) {
       const hit = ray.intersectObject(cores, false)[0];

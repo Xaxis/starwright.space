@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: field
   focus: Fermenter tanks beside wind turbines, filling with protein when the grid has power to spare.
-  params: { unit: tank, count: 120, terrain: plain }
+  params: { unit: tank, count: 120, terrain: plain, beside: turbine }

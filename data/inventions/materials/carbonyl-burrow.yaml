@@ -22,8 +22,8 @@ principle: >-
   No drill, no chips, nothing thrown loose in weightlessness.
 buildsOn:
   - text: The Mond process, which since the 1890s has refined nickel by forming and decomposing nickel carbonyl.
-    url: https://en.wikipedia.org/wiki/Mond_process
-    year: 1890
+    url: https://www.nature.com/articles/059063a0
+    year: 1898
   - text: CVMR, which refines nickel, iron and other metals by chemical vapour metal refining and sells them as fine powders.
     url: https://cvmr.ca/
     year: 2026

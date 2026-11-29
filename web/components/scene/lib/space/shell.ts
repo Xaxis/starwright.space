@@ -9,6 +9,8 @@
  * 1 torus (TorusGeometry turned flat): land on the floor of the tube, windows overhead;
  * 2 sphere (SphereGeometry): a land band round the equator, windows at the poles;
  * 3 floor (a disc on the ground, under a dome): all land.
+ *
+ * With slag, the land is cast as it is built: molten rock glowing at the front, cooling behind it.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -40,6 +42,7 @@ uniform float uCutCos;  // the cut's half-width, as a cosine (above 1: no cut)
 uniform float uCutLen;  // how far along the axis the cut runs (cylinder)
 uniform float uBuilt;   // share of the shell built
 uniform float uSize;    // half-length (cylinder), ring radius (torus) or radius (sphere)
+uniform float uSlag;    // how hot the freshly cast wall behind the front glows, 0 to 1
 varying vec2 vUv;
 varying vec3 vPos;
 varying vec3 vN;
@@ -58,7 +61,14 @@ float cutEdge(vec3 p) {
   if (uShape < 2.5) return (dot(normalize(p), normalize(uCut)) - uCutCos) * 3.0;
   return -1.0;
 }
-// How far inside the built part this point is, in the shell's units (large once it is whole).
+// How far inside the built part this point is, in the shell's units.
+float buildDepth(vec3 p) {
+  if (uShape < 0.5) return uSize * uBuilt - abs(p.y);
+  if (uShape < 1.5) return (uBuilt - (atan(p.z, p.x) / 6.2831853 + 0.5)) * 6.2831853 * uSize;
+  if (uShape < 2.5) return (1.5708 * uBuilt - abs(asin(clamp(p.y / max(length(p), 1e-6), -1.0, 1.0)))) * uSize;
+  return 1e3;
+}
+// The same, but large once the shell is whole, so no front shows.
 float buildEdge(vec3 p) {
   if (uBuilt > 0.999) return 1e3;
   if (uShape < 0.5) return uSize * uBuilt - abs(p.y);
@@ -181,6 +191,15 @@ void main() {
   vec2 m = fract(vUv * vec2(60.0, 20.0));
   float mull = max(step(0.95, m.x), step(0.97, m.y));
   vec3 sky = vec3(0.004, 0.007, 0.016) + vec3(0.12, 0.15, 0.2) * mull;
+  if (uSlag > 0.0) {
+    // Freshly cast rock: yellow-white at the front, through orange to a dull red as it cools
+    // behind it, the melt's surface crazed and slowly moving.
+    float back = max(buildDepth(vPos), 0.0) / max(uSize, 1e-3);
+    float hot = uSlag * exp(-back * 9.0);
+    hot *= 0.75 + 0.25 * vnoise(vec3(q * 1.3, uTime * 0.25));
+    vec3 melt = mix(vec3(0.6, 0.07, 0.01), vec3(1.6, 0.85, 0.35), hot * hot);
+    c = mix(c, vec3(0.05, 0.045, 0.042), uSlag * 0.6) + melt * hot * 1.6;
+  }
   c = mix(c, sky, win);
   gl_FragColor = vec4(c, 1.0);
   ${FRAG_TAIL}
@@ -199,6 +218,7 @@ export interface Shell {
     uCutLen: { value: number };
     uSun: { value: THREE.Vector3 };
     uCam: { value: THREE.Vector3 };
+    uSlag: { value: number };
   };
   /** Turn a world direction into the shell's frame for the cut, and keep the camera current. */
   aim(cutWorld: THREE.Vector3, camera: THREE.Camera): void;
@@ -225,6 +245,7 @@ export function makeShell(
     uGreen: { value: 0 },
     uTime: { value: 0 },
     uScale: { value: o.scale },
+    uSlag: { value: 0 },
     cAccent: { value: lin(ctx, ctx.colour) },
   };
   const outerMat = new T.ShaderMaterial({

@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: machine
   focus: A robot arm at work, stopping short wherever its commands would cross a line drawn by people.
-  params: { shape: arm, spin: 0.4 }
+  params: { shape: arm, spin: 0.4, act: fence }

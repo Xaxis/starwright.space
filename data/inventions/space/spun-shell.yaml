@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: habitat
   focus: A cylinder spinning in orbit as molten slag spreads across the inside of its wall.
-  params: { type: cylinder, spin: 0.8, green: 0.2 }
+  params: { type: cylinder, spin: 0.8, green: 0.2, slag: true }

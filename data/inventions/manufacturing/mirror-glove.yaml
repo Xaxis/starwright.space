@@ -90,4 +90,4 @@ risks: >-
 scene:
   kind: machine
   focus: A worker's gloved hand and a robot hand side by side, the robot repeating each grasp.
-  params: { shape: arm, spin: 0.4 }
+  params: { shape: arm, spin: 0.4, act: mirror }

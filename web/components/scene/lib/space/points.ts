@@ -204,6 +204,7 @@ const DOT_VERT = /* glsl */ `
 ${VERT_HEAD}
 attribute vec2 aBorn;   // threshold, jitter
 attribute float aScale;
+attribute float aOn;     // each point's own share shown, 0 to 1, set from the CPU
 uniform float uTime;
 uniform float uBuilt;
 uniform float uTwinkle;
@@ -216,7 +217,7 @@ ${SIZE}
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  float on = smoothstep(aBorn.x, aBorn.x + 0.02, uBuilt);
+  float on = smoothstep(aBorn.x, aBorn.x + 0.02, uBuilt) * aOn;
   if (dot(uNight, uNight) > 0.0) {
     vec3 n = normalize((modelMatrix * vec4(position, 1.0)).xyz - modelMatrix[3].xyz);
     on *= 1.0 - smoothstep(-0.12, 0.08, dot(n, normalize(uNight)));
@@ -227,6 +228,13 @@ void main() {
   gl_PointSize = pointPx(mv, aScale) * on;
   ${VERT_TAIL}
 }`;
+
+export interface Dots extends PointSet {
+  /** Show point i at share k (0 to 1) of its size and light, for points that come and go. */
+  setOn(i: number, k: number): void;
+  /** Move point i. */
+  move(i: number, x: number, y: number, z: number): void;
+}
 
 export interface DotsOptions extends Common {
   positions: ArrayLike<number>;
@@ -239,7 +247,7 @@ export interface DotsOptions extends Common {
   night?: THREE.Vector3;
 }
 
-export function makeDots(ctx: KindContext, o: DotsOptions): PointSet {
+export function makeDots(ctx: KindContext, o: DotsOptions): Dots {
   const T = ctx.three;
   const n = Math.floor(o.positions.length / 3);
   const r = rng(o.seed ?? 5);
@@ -251,14 +259,30 @@ export function makeDots(ctx: KindContext, o: DotsOptions): PointSet {
     scale[i] = o.scales ? (o.scales[i] as number) : 1;
   }
   const geo = new T.BufferGeometry();
-  geo.setAttribute("position", new T.BufferAttribute(Float32Array.from(o.positions), 3));
+  const position = new T.BufferAttribute(Float32Array.from(o.positions), 3);
+  const shown = new T.BufferAttribute(new Float32Array(n).fill(1), 1);
+  geo.setAttribute("position", position);
   geo.setAttribute("aBorn", new T.BufferAttribute(born, 2));
   geo.setAttribute("aScale", new T.BufferAttribute(scale, 1));
+  geo.setAttribute("aOn", shown);
   const { mat, uniforms } = material(ctx, DOT_VERT, o, {
     uTwinkle: { value: o.twinkle ?? 0.25 },
     uNight: { value: o.night ?? new T.Vector3() },
   });
-  return finish(ctx, geo, mat, uniforms);
+  return {
+    ...finish(ctx, geo, mat, uniforms),
+    setOn(i, k) {
+      // The attribute holds float32: compare in float32, or nearly every call would upload.
+      const v = Math.fround(k);
+      if (shown.getX(i) === v) return;
+      shown.setX(i, v);
+      shown.needsUpdate = true;
+    },
+    move(i, x, y, z) {
+      position.setXYZ(i, x, y, z);
+      position.needsUpdate = true;
+    },
+  };
 }
 
 const FLOW_VERT = /* glsl */ `
@@ -275,6 +299,7 @@ uniform float uWidth;
 uniform float uFan;       // 0: the stream swells mid-way; 1: it spreads as it goes
 uniform float uAccel;     // 1 even; higher starts slow and speeds up, as on a driver
 uniform float uPackets;   // 0 a smooth stream; n bunches it into n packets in flight
+uniform float uShare;     // share of the packets (or points) flying: a cadence that builds up
 uniform vec3 cA;
 uniform vec3 cB;
 varying vec3 vColour;
@@ -282,9 +307,12 @@ varying float vAlpha;
 ${SIZE}
 void main() {
   float ph = aSeed.x;
+  // Each packet (or point) has its own place in the order they start flying, so a growing share
+  // adds packets one by one, spread round the stream rather than bunched at one end.
+  float order = uPackets > 0.5 ? fract(floor(ph * uPackets) * 0.61803 + 0.31) : fract(ph * 7.31 + 0.17);
   if (uPackets > 0.5) ph = floor(ph * uPackets) / uPackets + fract(ph * 97.0) * 0.012;
   float s0 = fract(ph + uTime * uRate);
-  float s = pow(s0, uAccel);
+  float s = pow(max(s0, 0.0), uAccel);
   vec3 mid = (uFrom + uTo) * 0.5 + uBend;
   vec3 p = mix(mix(uFrom, mid, s), mix(mid, uTo, s), s);
   vec3 dir = normalize(uTo - uFrom + 1e-6);
@@ -296,6 +324,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float a = uOn * smoothstep(0.0, 0.03, s0) * (1.0 - smoothstep(0.82, 1.0, s0));
+  a *= smoothstep(order, order + 0.06, uShare * 1.06);
   a *= 1.0 - smoothstep(uLen - 0.05, uLen, s);
   vColour = mix(cA, cB, s);
   vAlpha = a * pointFade(mv, 1.0);
@@ -319,6 +348,8 @@ export interface Flow extends PointSet {
   bend: THREE.Vector3;
   on: { value: number };
   len: { value: number };
+  /** Share of the packets in flight, 0 to 1 (1 by default): a cadence that builds up. */
+  share: { value: number };
 }
 
 export function makeFlow(ctx: KindContext, o: FlowOptions): Flow {
@@ -351,6 +382,7 @@ export function makeFlow(ctx: KindContext, o: FlowOptions): Flow {
     uFan: { value: o.fan ?? 0 },
     uAccel: { value: o.accel ?? 1 },
     uPackets: { value: o.packets ?? 0 },
+    uShare: { value: 1 },
   });
   const set = finish(ctx, geo, mat, uniforms);
   return {
@@ -360,5 +392,6 @@ export function makeFlow(ctx: KindContext, o: FlowOptions): Flow {
     bend,
     on: uniforms.uOn as { value: number },
     len: uniforms.uLen as { value: number },
+    share: uniforms.uShare as { value: number },
   };
 }

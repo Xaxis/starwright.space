@@ -161,7 +161,7 @@ export default function antenna(kit: Kit): Model {
         void main() {
           float fade = pow(max(1.0 - vS, 0.0), 1.3);
           float rings = 0.45 + 0.55 * pow(max(0.5 + 0.5 * sin(vS * 40.0 - uTime * 5.0), 0.0), 2.0);
-          float k = fade * rings * pow(vFace, 1.5) * uOn * 0.3;
+          float k = fade * rings * pow(max(vFace, 0.0), 1.5) * uOn * 0.3;
           gl_FragColor = vec4(cColour * k, 1.0);
           ${FRAG_TAIL}
         }`,

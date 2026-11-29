@@ -90,4 +90,4 @@ risks: >-
 scene:
   kind: swarm
   focus: One mirror leaf folding sunlight onto its white-hot core, then millions like it around the Sun.
-  params: { built: 0.7, radiusAu: 0.6, mercury: true }
+  params: { built: 0.7, radiusAu: 0.6, mercury: true, collector: leaf }

@@ -14,6 +14,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { KINDS, type KindName } from "./kinds/index.ts";
+import { createPacer, damp } from "./motion.ts";
 import type { Beat, KindWorld, Params, Picked, View } from "./types.ts";
 
 export interface ShowOptions {
@@ -98,7 +99,9 @@ export function createEngine(): Engine {
   composer.addPass(new OutputPass());
 
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
+  // No coasting under reduced motion: the camera stops where the reader lets go, so nothing moves
+  // between their inputs and the loop can rest.
+  controls.enableDamping = !REDUCED;
   controls.dampingFactor = 0.08;
   controls.enabled = false;
   controls.enablePan = false;
@@ -108,7 +111,13 @@ export function createEngine(): Engine {
     taken = true;
     request();
   });
-  controls.addEventListener("change", () => request());
+  // A change the reader makes asks for a frame. One the engine's own update makes, inside a frame
+  // (a distance clamp, the last of the damping), must not: that fed itself, and a scene whose pose
+  // sat outside its zoom limits redrew forever and never went idle.
+  let drawing = false;
+  controls.addEventListener("change", () => {
+    if (!drawing) request();
+  });
 
   let world: KindWorld | undefined;
   let host: HTMLElement | undefined;
@@ -168,15 +177,80 @@ export function createEngine(): Engine {
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const easeTo = new THREE.Vector3();
-  const easeTarget = new THREE.Vector3();
-  function apply(view: View, k: number) {
-    easeTo.set(...view.position);
-    easeTarget.set(...view.target);
-    camera.position.lerp(easeTo, k);
-    controls.target.lerp(easeTarget, k);
-    controls.minDistance = view.near;
-    controls.maxDistance = view.far;
+  const pacer = createPacer(
+    () => (world?.beats ?? []).map((b) => b.at),
+    () => duration,
+  );
+  /**
+   * The story's camera follows its pose on a critically damped spring, in three parts: what it
+   * looks at, the direction it looks from, and the logarithm of its distance. So it eases in and
+   * out of every move, swings around its subject rather than cutting through it, and a zoom from a
+   * city to the whole Sun takes as long per factor of ten at every scale.
+   */
+  const rig = {
+    target: new THREE.Vector3(),
+    dir: new THREE.Vector3(0, 0, 1),
+    logD: 0,
+    vTarget: new THREE.Vector3(),
+    vDir: new THREE.Vector3(),
+    vLogD: 0,
+  };
+  const goalTarget = new THREE.Vector3();
+  const goalDir = new THREE.Vector3();
+  /** Puts the rig where the camera is now, at rest. */
+  function syncRig() {
+    rig.target.copy(controls.target);
+    goalDir.subVectors(camera.position, controls.target);
+    const d = goalDir.length();
+    if (d > 0) rig.dir.copy(goalDir).divideScalar(d);
+    rig.logD = Math.log(Math.max(d, 1e-9));
+    rig.vTarget.set(0, 0, 0);
+    rig.vDir.set(0, 0, 0);
+    rig.vLogD = 0;
+  }
+  /** Moves the camera toward a view; dt 0 puts it there at once. */
+  function apply(view: View, dt: number) {
+    goalTarget.set(...view.target);
+    goalDir.set(...view.position).sub(goalTarget);
+    const d = Math.max(goalDir.length(), 1e-9);
+    goalDir.divideScalar(d);
+    // A slow drift around the subject, so a paused scene still breathes like a held camera. It
+    // runs on the scene's clock, which reduced motion stops at zero, and stops when the reader
+    // takes the camera.
+    if (time > 0) {
+      const a = 0.03 * Math.sin((time * 2 * Math.PI) / 26);
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      goalDir.set(goalDir.x * c - goalDir.z * s, goalDir.y, goalDir.x * s + goalDir.z * c);
+      goalDir.y += 0.012 * Math.sin((time * 2 * Math.PI) / 17);
+      goalDir.normalize();
+    }
+    const logD = Math.log(d);
+    if (!dt) {
+      rig.target.copy(goalTarget);
+      rig.dir.copy(goalDir);
+      rig.logD = logD;
+      rig.vTarget.set(0, 0, 0);
+      rig.vDir.set(0, 0, 0);
+      rig.vLogD = 0;
+    } else {
+      for (const a of ["x", "y", "z"] as const) {
+        [rig.target[a], rig.vTarget[a]] = damp(rig.target[a], goalTarget[a], rig.vTarget[a], dt);
+        [rig.dir[a], rig.vDir[a]] = damp(rig.dir[a], goalDir[a], rig.vDir[a], dt);
+      }
+      [rig.logD, rig.vLogD] = damp(rig.logD, logD, rig.vLogD, dt);
+      // Nearly opposite directions average to nothing: take the new one rather than flip through it.
+      if (rig.dir.lengthSq() < 1e-6) rig.dir.copy(goalDir);
+      rig.dir.normalize();
+    }
+    controls.target.copy(rig.target);
+    const now = Math.exp(rig.logD);
+    camera.position.copy(rig.dir).multiplyScalar(now).add(rig.target);
+    // The controls hold the camera between these every frame, even when the reader is not
+    // steering: they include where the camera is, so a long zoom glides rather than snapping.
+    // A little room past the camera, so rounding never clamps it.
+    controls.minDistance = Math.min(view.near, now * 0.999);
+    controls.maxDistance = Math.max(view.far, now * 1.001);
   }
 
   function draw(now: number) {
@@ -185,8 +259,9 @@ export function createEngine(): Engine {
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = now;
     if (playing) {
-      progress = Math.min(1, progress + dt / duration);
-      if (progress >= 1) {
+      const next = pacer.step(progress, dt);
+      progress = next.progress;
+      if (next.done) {
         playing = false;
         emit();
       }
@@ -194,9 +269,11 @@ export function createEngine(): Engine {
     if (!REDUCED) time += dt;
     adapt(dt);
     // Reduced motion jumps straight to the story's camera rather than gliding there.
-    if (world.pose && !taken)
-      apply(world.pose(progress), dt && !REDUCED ? 1 - Math.exp(-dt * 2.5) : 1);
+    if (world.pose && !taken) apply(world.pose(progress), REDUCED ? 0 : dt);
+    drawing = true;
     controls.update(dt);
+    drawing = false;
+    if (taken) syncRig();
     camera.near = Math.max(1e-4, camera.position.distanceTo(controls.target) * 0.002);
     camera.far = camera.near * 1e6;
     camera.updateProjectionMatrix();
@@ -204,7 +281,9 @@ export function createEngine(): Engine {
     composer.render();
     canvas.dataset.progress = progress.toFixed(4);
     if (playing) emit();
-    const moving = !REDUCED || playing || controls.enabled;
+    // Under reduced motion only playback keeps drawing; the reader's own drags ask for their frames
+    // (OrbitControls updates on each input, and its change event requests one).
+    const moving = !REDUCED || playing;
     if (visible && moving) raf = requestAnimationFrame(draw);
     canvas.dataset.idle = raf ? "0" : "1";
   }
@@ -250,9 +329,11 @@ export function createEngine(): Engine {
       duration = o.duration ?? 40;
       progress = o.progress ?? 0;
       playing = !!o.autoplay && !REDUCED;
+      // A story that starts on its own lets the first caption be read before it moves.
+      pacer.reset(playing);
       taken = false;
       time = 0;
-      apply(world.pose ? world.pose(progress) : world.view, 1);
+      apply(world.pose ? world.pose(progress) : world.view, 0);
       emit();
       request();
       return world;
@@ -286,12 +367,14 @@ export function createEngine(): Engine {
     },
     setProgress(p) {
       progress = Math.min(1, Math.max(0, p));
+      pacer.reset();
       taken = false;
       emit();
       request();
     },
     play() {
       if (progress >= 1) progress = 0;
+      pacer.reset();
       playing = true;
       taken = false;
       emit();
@@ -305,8 +388,10 @@ export function createEngine(): Engine {
     playing: () => playing,
     beats: () => world?.beats ?? [],
     resetView() {
+      // The story's own camera glides back, unless motion is reduced.
       taken = false;
-      if (world) apply(world.pose ? world.pose(progress) : world.view, 1);
+      if (world && (REDUCED || !world.pose))
+        apply(world.pose ? world.pose(progress) : world.view, 0);
       request();
     },
     snapshot() {

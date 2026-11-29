@@ -77,4 +77,4 @@ risks: >-
 scene:
   kind: launch
   focus: A slim rocket climbing on an invisible beam from a field of antennas.
-  params: { method: rocket, cadence: 0.6, world: earth }
+  params: { method: rocket, cadence: 0.6, world: earth, beam: true }

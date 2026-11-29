@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: machine
   focus: A pipeline taking a genetic sequence in and handing a tested vaccine candidate out.
-  params: { shape: printer, spin: 0.3 }
+  params: { shape: printer, spin: 0.3, act: vials }

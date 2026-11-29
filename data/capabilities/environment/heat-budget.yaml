@@ -47,4 +47,4 @@ inventions: [heat-census, glass-parasol]
 scene:
   kind: globe
   focus: Earth near its ceiling, its cities and deserts glowing with use, a ring of industry overhead.
-  params: { lights: 1, solar: 1, grid: 1, rings: 0.5, look: cities }
+  params: { lights: 1, solar: 1, grid: 1, rings: 0.5, look: cities, heat: 1 }

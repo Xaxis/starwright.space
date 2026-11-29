@@ -9,7 +9,10 @@
  * - radiators: craft glowing red as they shed the heat of the work done in orbit;
  * - beams: power beamed from the collectors to receivers on the ground, pulsing down;
  * - elevator: a tether from the equator past the geostationary ring, climbers riding it;
- * - depots: propellant depots low and high, tankers streaming between them.
+ * - depots: propellant depots low and high, tankers streaming between them;
+ * - debris: how crowded low orbit starts with dead satellites, spent stages and fragments, each
+ *   tracked object's orbit faintly lit; the story clears it to nothing, the pieces dragged down to
+ *   burn up in the air.
  *
  * Units are Earth radii, true to scale: low orbit at 1.06, the geostationary ring at 6.6. The
  * modelled craft are drawn far larger than life so they read up close.
@@ -17,6 +20,7 @@
 
 import type * as THREE from "three";
 import { makeEarth } from "../lib/bodies.ts";
+import { rng } from "../lib/particles.ts";
 import {
   Bag,
   makeCollector,
@@ -29,6 +33,7 @@ import {
   addSunlight,
   flag,
   grow,
+  grower,
   ll,
   makeBackdrop,
   pixelScale,
@@ -54,6 +59,7 @@ const orbit: Kind = (ctx) => {
   const depots = share(ctx, "depots", 0);
   const beams = flag(ctx, "beams", false);
   const elevator = flag(ctx, "elevator", false);
+  const debris = share(ctx, "debris", 0);
   if (stations + collectors + radiators + depots === 0) stations = 0.5;
   const accent = ctx.colour;
   const bag = new Bag();
@@ -162,12 +168,14 @@ const orbit: Kind = (ctx) => {
   const BEAMS = 8;
   const beamLon = (i: number) => -150 + i * 45 + 20;
   const slots: THREE.Group[] = [];
+  const slotGrow: ((k: number) => void)[] = [];
   for (let i = 0; i < BEAMS; i++) {
     const c = makeCollector(ctx, s, m);
     c.scale.setScalar(0.26);
     c.position.copy(ll(T, beamLon(i), 0, GEO));
     spin.add(c);
     slots.push(c);
+    slotGrow.push(grower(c));
   }
   const beamLines = [];
   const rectennas = [];
@@ -209,7 +217,8 @@ const orbit: Kind = (ctx) => {
     speed: 0.3,
     base: 1,
   });
-  power.mesh.visible = receivers.mesh.visible = beams;
+  // Power comes down only from collectors that are there to send it.
+  power.mesh.visible = receivers.mesh.visible = beams && collectors > 0;
   spin.add(power.mesh, receivers.mesh);
 
   // --- A laser mesh in low orbit: six planes of eight, linked along and across ------------------
@@ -233,15 +242,24 @@ const orbit: Kind = (ctx) => {
     [28, -26],
     [77, 13],
   ] as const;
-  pairs.forEach((_, i) => {
+  // Satellites go up in a scattered order; a link lights once both its ends are up, and a ground
+  // station's once the first satellites are.
+  const satBorn = Array.from({ length: sats }, (_, i) => ((i * 0.618034 + 0.05) % 1) * 0.9);
+  const pairPts = pairs.map(([a, b]) => [satPos[a] as THREE.Vector3, satPos[b] as THREE.Vector3]);
+  pairs.forEach(([a, b], i) => {
     links.push({
       points: [new T.Vector3(), new T.Vector3()],
-      born: (i * 0.618) % 1,
+      born: Math.min(0.98, Math.max(satBorn[a] as number, satBorn[b] as number) + 0.03),
       seed: i * 0.13,
     });
   });
+  const groundPts = GROUND.map(() => [new T.Vector3(), satPos[0] as THREE.Vector3]);
   for (let g = 0; g < GROUND.length; g++)
-    links.push({ points: [new T.Vector3(), new T.Vector3()], born: g / GROUND.length, seed: g });
+    links.push({
+      points: [new T.Vector3(), new T.Vector3()],
+      born: 0.1 + (g / GROUND.length) * 0.6,
+      seed: g,
+    });
   const laser = makeRibbons(ctx, links, {
     colour: "#7ff0ff",
     pulse: accent,
@@ -254,6 +272,7 @@ const orbit: Kind = (ctx) => {
   scene.add(laser.mesh);
   const satDots = makeDots(ctx, {
     positions: new Float32Array(sats * 3),
+    born: satBorn,
     colour: "#bff8ff",
     size: 0.008,
     minPx: 2,
@@ -265,8 +284,7 @@ const orbit: Kind = (ctx) => {
   scene.add(satDots.points);
   const satAttr = satDots.points.geometry.getAttribute("position") as THREE.BufferAttribute;
   const ground = GROUND.map(([lo, la]) => ll(T, lo, la, 1.002));
-  const groundW = new T.Vector3();
-  const placeSats = (time: number) => {
+  const placeSats = (time: number, built: number) => {
     const inc = (53 * Math.PI) / 180;
     for (let pl = 0; pl < PLANES; pl++)
       for (let k = 0; k < PER; k++) {
@@ -284,16 +302,26 @@ const orbit: Kind = (ctx) => {
         satAttr.setXYZ(i, p.x, p.y, p.z);
       }
     satAttr.needsUpdate = true;
-    pairs.forEach(([a, b], i) => {
-      laser.set(i, [satPos[a] as THREE.Vector3, satPos[b] as THREE.Vector3]);
-    });
-    ground.forEach((g, j) => {
-      groundW.copy(g).applyMatrix4(spin.matrixWorld);
-      let best = satPos[0] as THREE.Vector3;
-      for (const p of satPos)
-        if (p.distanceToSquared(groundW) < best.distanceToSquared(groundW)) best = p;
-      laser.set(pairs.length + j, [groundW.clone(), best]);
-    });
+    for (let i = 0; i < pairs.length; i++) laser.set(i, pairPts[i] as THREE.Vector3[]);
+    // Each ground station talks to the nearest satellite that is up.
+    for (let j = 0; j < ground.length; j++) {
+      const pts = groundPts[j] as THREE.Vector3[];
+      const gw = (pts[0] as THREE.Vector3)
+        .copy(ground[j] as THREE.Vector3)
+        .applyMatrix4(spin.matrixWorld);
+      let best = -1;
+      let bestD = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < sats; i++) {
+        if ((satBorn[i] as number) > built) continue;
+        const d = (satPos[i] as THREE.Vector3).distanceToSquared(gw);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      pts[1] = satPos[Math.max(0, best)] as THREE.Vector3;
+      laser.set(pairs.length + j, pts);
+    }
   };
 
   // --- The elevator -----------------------------------------------------------------------------
@@ -333,6 +361,8 @@ const orbit: Kind = (ctx) => {
   weight.scale.setScalar(0.22);
   weight.position.copy(top);
   elevGroup.add(tether.mesh, climbers.points, geoStation, weight);
+  const geoGrow = grower(geoStation);
+  const weightGrow = grower(weight);
 
   // --- Depots, low and high, and the tankers between them ----------------------------------------
   const DEP = 12;
@@ -340,7 +370,7 @@ const orbit: Kind = (ctx) => {
   depotGroup.visible = depots > 0;
   spin.add(depotGroup);
   const depotAt: THREE.Vector3[] = [];
-  const depObjs: THREE.Object3D[] = [];
+  const depGrow: ((k: number) => void)[] = [];
   for (let i = 0; i < DEP; i++) {
     const high = i % 3 === 2;
     const p = high
@@ -352,7 +382,7 @@ const orbit: Kind = (ctx) => {
     d.position.copy(p);
     d.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), p.clone().normalize().negate());
     depotGroup.add(d);
-    depObjs.push(d);
+    depGrow.push(grower(d));
   }
   const depotDots = makeDots(ctx, {
     positions: depotAt.flatMap((p) => [p.x, p.y, p.z]),
@@ -434,8 +464,13 @@ const orbit: Kind = (ctx) => {
   ];
   const [az0, el0] = azel(off);
   const [azH] = azel(heroPos.clone().add(off.clone().multiplyScalar(0.5)));
-  const hasGeo = collectors > 0 || beams || depots > 0.3 || radiators > 0.5;
-  const farD = elevator ? 19 : hasGeo ? 17 : 4.6;
+  // The last shot takes in the geostationary ring when something lives there (collectors, high
+  // depots, the hot craft that spread out to it); beams alone are the laser mesh in low orbit, so
+  // they keep the camera close. At 14 radii the ring of collectors just fills the frame; a few
+  // depots out there need less of it, and the Earth then reads larger.
+  const hasGeo = collectors > 0 || depots > 0.3 || radiators > 0.5;
+  const ringFull = collectors > 0 || radiators > 0.5;
+  const farD = elevator ? 19 : hasGeo ? (ringFull ? 14 : 10) : 4.6;
   const d0 = hero === "collector" ? 0.75 : 0.042;
   const H: [number, number, number] = [heroPos.x, heroPos.y, heroPos.z];
   const near: [number, number, number] =
@@ -443,9 +478,26 @@ const orbit: Kind = (ctx) => {
   // With an elevator, frame its whole length: aim at its middle.
   const mid = ll(T, elevLon, 0, 4.5).applyAxisAngle(new T.Vector3(0, 0, 1), TILT);
   const endTarget: [number, number, number] = elevator ? [mid.x, mid.y, mid.z] : [0, 0, 0];
+  // A craft in low orbit sits just above the Earth: the camera backs away from it, still looking at
+  // it, until it is well clear of the ground, and only then turns its aim toward the planet, so it
+  // never dips inside the Earth on the way out.
+  const az1 = azH + 0.35;
+  const clear: Shot[] =
+    hero === "collector"
+      ? []
+      : [{ at: 0.14, d: 0.5, az: az0 + (az1 - az0) * 0.45, el: 0.55, target: H }];
   const shots: Shot[] = [
     { at: 0, d: d0, az: az0, el: el0, target: H },
-    { at: 0.3, d: hero === "collector" ? 4 : 2.6, az: azH + 0.35, el: 0.5, target: near },
+    ...clear,
+    // The turn toward the planet is spread wide: the Earth swings up to fill the frame, and done
+    // quickly its limb would sweep across the picture in a jump.
+    {
+      at: hero === "collector" ? 0.3 : 0.42,
+      d: hero === "collector" ? 4 : 2.6,
+      az: az1,
+      el: 0.5,
+      target: near,
+    },
     { at: 0.65, d: Math.min(farD, 6), az: azH + 0.15, el: 0.55, target: [0, 0, 0] },
     { at: 1, d: farD, az: azH - 0.1, el: 0.62, target: endTarget },
   ];
@@ -454,6 +506,102 @@ const orbit: Kind = (ctx) => {
   for (const k of shots) while (az0 - k.az > Math.PI) k.az += Math.PI * 2;
   const pose = shotPath(T, shots);
 
+  // --- Debris: dead satellites, spent stages and fragments in the busiest bands -------------------
+  // Most of it sits low, round 700 to 900 km, on every inclination. The cloud thins as the story
+  // clears it, each piece going at its own moment; a few dozen tracked orbits are drawn faintly,
+  // the tracked piece a bright pulse running along each, and go out as their pieces are removed.
+  const junk = makeOrbiting(ctx, {
+    count: 9000 * Math.max(debris, 0.05),
+    rMin: 1.05,
+    rMax: 1.3,
+    tilt: 1.5,
+    colour: "#a39a90",
+    colourB: "#ff8a5c",
+    size: 0.005,
+    minPx: 1.3,
+    maxPx: 3.5,
+    speed: 0.09,
+    ref: 1.1,
+    seed: 13,
+    bias: 2,
+    gain: 1.1,
+    glint: 1.6,
+  });
+  const TRACKS = 24;
+  const tr = rng(17);
+  const tracks = makeRibbons(
+    ctx,
+    Array.from({ length: TRACKS }, (_, i) => {
+      const rad = 1.07 + 0.16 * tr() ** 2;
+      const inc = (tr() * 2 - 1) * 1.5;
+      const node = tr() * Math.PI * 2;
+      const pts: THREE.Vector3[] = [];
+      // The same orbit the shader flies: a circle, inclined, then turned to its node.
+      for (let k = 0; k <= 72; k++) {
+        const th = (k / 72) * Math.PI * 2;
+        const x = Math.cos(th) * rad;
+        const z0 = Math.sin(th) * rad;
+        const y = z0 * Math.sin(inc);
+        const z = z0 * Math.cos(inc);
+        pts.push(
+          new T.Vector3(
+            x * Math.cos(node) - z * Math.sin(node),
+            y,
+            x * Math.sin(node) + z * Math.cos(node),
+          ),
+        );
+      }
+      return { points: pts, born: ((i + 0.5) / TRACKS) * 0.95, seed: tr() };
+    }),
+    { colour: "#ff9a6a", pulse: "#ffe0c8", width: 0.9, pulses: 1, speed: 0.014, base: 0.14 },
+  );
+  // Pieces being brought down: each a tug's catch falling from its orbit into the air, burning up
+  // over the side of the Earth the camera ends on.
+  const camEnd = new T.Vector3(
+    Math.cos(azH - 0.1) * Math.cos(0.62),
+    Math.sin(0.62),
+    Math.sin(azH - 0.1) * Math.cos(0.62),
+  );
+  const camSide = new T.Vector3(0, 1, 0).cross(camEnd).normalize();
+  const camUp = camEnd.clone().cross(camSide);
+  const falls = [0, 1, 2, 3, 4].map((k) => {
+    const f = makeFlow(ctx, {
+      count: 90,
+      colour: "#dfe8ff",
+      colourB: "#ff6a2a",
+      size: 0.008,
+      minPx: 1.5,
+      maxPx: 5,
+      rate: 0.05 + k * 0.007,
+      width: 0.004,
+      seed: 120 + k,
+      packets: 2,
+      accel: 1.8,
+      gain: 1.8,
+    });
+    const u = camEnd
+      .clone()
+      .addScaledVector(camSide, (k - 2) * 0.32)
+      .addScaledVector(camUp, k % 2 ? 0.3 : -0.22)
+      .normalize();
+    const axis = camUp
+      .clone()
+      .addScaledVector(camSide, k % 2 ? 0.4 : -0.4)
+      .cross(u)
+      .normalize();
+    const a = u.clone().multiplyScalar(1.14);
+    const b = u.clone().applyAxisAngle(axis, 0.6).multiplyScalar(1.005);
+    f.from.copy(a);
+    f.to.copy(b);
+    f.bend.copy(a).add(b).normalize().multiplyScalar(0.06);
+    return f;
+  });
+  for (const x of [junk.points, tracks.mesh, ...falls.map((f) => f.points)]) {
+    x.visible = debris > 0;
+    scene.add(x);
+  }
+
+  const beacon = m.accent.color.clone();
   const size = new T.Vector2();
   return {
     view: pose(0),
@@ -470,20 +618,23 @@ const orbit: Kind = (ctx) => {
       heat.built.value = radiators * g(0.004);
       ring.built.value = collectors * g(0.002);
       for (const o of [low, heat, ring]) o.update(time, px);
-      const nCol = collectors > 0 ? Math.ceil(BEAMS * collectors * g(0.02)) : 0;
+      // Collectors join the ring one by one, each growing from its power unit outward; its
+      // beam and receiver light once it is half built.
+      const nCol = collectors > 0 ? BEAMS * collectors * g(0) : 0;
       slots.forEach((c, i) => {
-        c.visible = i < nCol;
+        slotGrow[i]?.(ramp(nCol - i, 0, 1));
         c.lookAt(sunPos);
         c.rotateX(Math.PI / 2);
       });
-      power.built.value = g(1 / BEAMS) * (collectors > 0 ? Math.max(0.5, collectors) : 0.5);
+      power.built.value = Math.max(0, nCol - 0.5) / BEAMS;
       receivers.built.value = power.built.value;
       power.update(time);
       receivers.update(time);
       if (laser.mesh.visible) {
-        placeSats(time);
-        laser.built.value = stations * g(0.05) * 1.05;
-        satDots.built.value = 1;
+        const up = Math.min(1, stations * g(0.05) * 1.05);
+        placeSats(time, up);
+        laser.built.value = up;
+        satDots.built.value = up;
         laser.update(time);
         satDots.update(time, px);
       }
@@ -492,26 +643,59 @@ const orbit: Kind = (ctx) => {
       climbers.len.value = tether.reveal.value;
       climbers.on.value = ramp(p, 0.1, 0.5);
       climbers.update(time, px);
-      geoStation.visible = tether.reveal.value > 0.6;
-      weight.visible = tether.reveal.value > 0.98;
-      const nDep = Math.ceil(DEP * depots * g(1 / (DEP * Math.max(depots, 0.01))));
-      depObjs.forEach((d, i) => {
-        d.visible = i < nDep;
+      // The ribbon runs from the ground (radius 1) to 10.5; the station waits at its share.
+      const atGeo = (GEO - 1) / 9.5;
+      geoGrow(ramp(tether.reveal.value, atGeo - 0.01, atGeo + 0.07));
+      weightGrow(ramp(tether.reveal.value, 0.94, 1.0));
+      // Depots join one by one, the first already there; each tanker route opens as the depot at
+      // its far end comes up.
+      const nDep = depots > 0 ? DEP * depots * g(1 / (DEP * Math.max(depots, 1 / DEP))) : 0;
+      depGrow.forEach((f, i) => {
+        f(ramp(nDep - i, 0, 1));
       });
-      depotDots.built.value = nDep / DEP;
+      depotDots.built.value = Math.max(0, nDep - 0.4) / DEP;
       depotDots.update(time, px);
       tankers.forEach((f, i) => {
-        f.on.value = ramp(nDep / DEP, (i * 3 + 2) / DEP, (i * 3 + 3) / DEP);
+        f.on.value = ramp(nDep, i * 3 + 2.4, i * 3 + 3);
         f.update(time, px);
       });
       tug.on.value = ramp(p, 0.55, 0.9) * (depots > 0.4 ? 1 : 0);
       tug.update(time, px);
+      if (debris > 0) {
+        // The cloud clears over the story, the last pieces gone just before its end.
+        const left = 1 - ramp(p, 0.06, 0.9);
+        junk.built.value = left;
+        junk.update(time, px);
+        tracks.built.value = left;
+        tracks.update(time);
+        const falling = ramp(p, 0.08, 0.2) * (1 - ramp(p, 0.85, 0.97));
+        for (const f of falls) {
+          f.on.value = falling;
+          f.share.value = 0.4 + 0.6 * ramp(p, 0.15, 0.5);
+          f.update(time, px);
+        }
+      }
+      // A navigation strobe every few seconds on every craft's beacon.
+      const strobe = Math.max(0, Math.sin(time * 1.9)) ** 24;
+      m.accent.color.copy(beacon).multiplyScalar(0.55 + 0.75 * strobe);
     },
     dispose() {
       sky.dispose();
       earth.dispose();
-      for (const o of [low, heat, ring, satDots, depotDots, climbers, tug, ...tankers]) o.dispose();
-      for (const r of [power, receivers, laser, tether]) r.dispose();
+      for (const o of [
+        low,
+        heat,
+        ring,
+        satDots,
+        depotDots,
+        climbers,
+        tug,
+        ...tankers,
+        junk,
+        ...falls,
+      ])
+        o.dispose();
+      for (const r of [power, receivers, laser, tether, tracks]) r.dispose();
       bag.dispose();
     },
   };

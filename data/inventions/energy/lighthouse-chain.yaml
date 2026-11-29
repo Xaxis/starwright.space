@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: machine
   focus: A relay lens of shimmering film, hundreds of metres across, catching a beam and passing it on.
-  params: { shape: telescope, spin: 0.1 }
+  params: { shape: telescope, spin: 0.1, act: relay }

@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: machine
   focus: A two-layer sorbent panel by day, vapour rising from its top layer and condensing to warm the layer below.
-  params: { shape: panel, spin: 0.3 }
+  params: { shape: panel, spin: 0.3, act: sorbent }

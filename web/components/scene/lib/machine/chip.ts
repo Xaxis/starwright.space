@@ -4,8 +4,10 @@
  * stacks of memory. Light runs out along the traces and the die's cores flicker as it computes.
  * The fleet is the board tiled to the horizon, a hall of compute seen from above.
  */
+import glassfab from "./glassfab.ts";
 import { glowMap, strokePath } from "./glowmap.ts";
 import type { Kit, Model } from "./kit.ts";
+import reader from "./reader.ts";
 
 const PX = 512;
 const BOARD = 6;
@@ -46,6 +48,9 @@ function routes(kit: Kit): [number, number][][] {
 }
 
 export default function chip(kit: Kit): Model {
+  // A handheld reader and a glass fab share the chip's place in the data, not its board.
+  if (kit.act === "reader") return reader(kit);
+  if (kit.act === "glass") return glassfab(kit);
   const { T, m } = kit;
   const root = new T.Group();
   const paths = routes(kit);

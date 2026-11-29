@@ -1,6 +1,6 @@
 /**
  * Many small things moving at once, drawn by the GPU: craft on circular orbits (stations,
- * collectors, the swarm) and streams of mass between two places (a mass driver, a mine's output).
+ * collectors, the swarm), and the faint lines of their orbits.
  * Each point has its own threshold, so a share of them appears as a uniform rises: the swarm
  * fills in as it is built rather than fading in as a whole.
  */
@@ -140,103 +140,6 @@ export function makeOrbiters(ctx: KindContext, o: OrbitOptions): Orbiters {
     points,
     built: uniforms.uBuilt,
     gain: uniforms.uGain,
-    update(time, pixelRatio, height) {
-      uniforms.uTime.value = time;
-      uniforms.uPixel.value = pixelRatio * height * 0.5;
-    },
-    dispose() {
-      geo.dispose();
-      mat.dispose();
-    },
-  };
-}
-
-const STREAM_VERT = /* glsl */ `
-${VERT_HEAD}
-attribute vec3 aSeed;     // phase, sideways offset, vertical offset
-uniform float uTime;
-uniform float uRate;
-uniform float uOn;
-uniform vec3 uFrom;
-uniform vec3 uTo;
-uniform vec3 uBend;       // the path bows toward uFrom + uTo / 2 + uBend
-uniform float uWidth;
-uniform float uSize;
-uniform float uPixel;
-varying float vAlpha;
-varying float vGlint;
-void main() {
-  float s = fract(aSeed.x + uTime * uRate);
-  vec3 mid = (uFrom + uTo) * 0.5 + uBend;
-  vec3 p = mix(mix(uFrom, mid, s), mix(mid, uTo, s), s);
-  vec3 dir = normalize(uTo - uFrom + 1e-6);
-  vec3 side = normalize(cross(dir, vec3(0.0, 1.0, 0.0)) + 1e-6);
-  float spread = uWidth * sin(3.14159265 * s);
-  p += side * aSeed.y * spread + vec3(0.0, aSeed.z * spread, 0.0);
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_Position = projectionMatrix * mv;
-  float px = uPixel * uSize / max(-mv.z, 1e-6);
-  vAlpha = uOn * smoothstep(0.0, 0.05, s) * (1.0 - smoothstep(0.9, 1.0, s)) * clamp(px, 0.0, 1.0);
-  vGlint = 1.0;
-  gl_PointSize = clamp(px, 1.0, 3.0);
-  ${VERT_TAIL}
-}`;
-
-export interface Stream {
-  points: THREE.Points;
-  uniforms: {
-    uOn: { value: number };
-    uFrom: { value: THREE.Vector3 };
-    uTo: { value: THREE.Vector3 };
-    uBend: { value: THREE.Vector3 };
-  };
-  update(time: number, pixelRatio: number, height: number): void;
-  dispose(): void;
-}
-
-export function makeStream(
-  ctx: KindContext,
-  o: { count: number; colour: string; size: number; rate: number; width: number; seed: number },
-): Stream {
-  const T = ctx.three;
-  const n = Math.max(1, Math.round(o.count * ctx.detail));
-  const seed = new Float32Array(n * 3);
-  const r = rng(o.seed);
-  for (let i = 0; i < n; i++) {
-    seed[i * 3] = r();
-    seed[i * 3 + 1] = r() * 2 - 1;
-    seed[i * 3 + 2] = (r() * 2 - 1) * 0.5;
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute("position", new T.BufferAttribute(new Float32Array(n * 3), 3));
-  geo.setAttribute("aSeed", new T.BufferAttribute(seed, 3));
-  const uniforms = {
-    uTime: { value: 0 },
-    uRate: { value: o.rate },
-    uOn: { value: 0 },
-    uFrom: { value: new T.Vector3() },
-    uTo: { value: new T.Vector3(1, 0, 0) },
-    uBend: { value: new T.Vector3() },
-    uWidth: { value: o.width },
-    uSize: { value: o.size },
-    uPixel: { value: 1 },
-    uDot: { value: glowTexture(ctx) },
-    cColour: { value: lin(ctx, o.colour, 1) },
-    uGain: { value: 1.2 },
-  };
-  const mat = new T.ShaderMaterial({
-    vertexShader: STREAM_VERT,
-    fragmentShader: POINT_FRAG,
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-  });
-  const points = new T.Points(geo, mat);
-  points.frustumCulled = false;
-  return {
-    points,
-    uniforms,
     update(time, pixelRatio, height) {
       uniforms.uTime.value = time;
       uniforms.uPixel.value = pixelRatio * height * 0.5;

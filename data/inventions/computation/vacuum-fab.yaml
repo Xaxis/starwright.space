@@ -24,8 +24,8 @@ principle: >-
   chambers there are open to it. The silicon, aluminium and oxygen come from rock, refined by
   electrolysis and zone melting.
 buildsOn:
-  - text: NASA's Wake Shield Facility, flown on STS-60, STS-69 and STS-80, which made an ultra-high vacuum in its wake that was used to study the growth of epitaxial films.
-    url: https://en.wikipedia.org/wiki/Wake_Shield_Facility
+  - text: NASA's Wake Shield Facility, which flew three times on the Shuttle from 1994 to 1996 and grew gallium arsenide thin films by epitaxy in the ultra-high vacuum of its wake.
+    url: https://www.uh.edu/svec/wsfp-desc.html
     year: 1996
   - text: Minimal Fab, developed by AIST and a consortium of firms, which makes semiconductors and MEMS on half-inch wafers for high-mix, low-volume production.
     url: https://www.minimalfab.com/en/about/greeting.php

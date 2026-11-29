@@ -65,8 +65,8 @@ export function glowMap(
             mode === "run"
               ? `float ph = fract(along * uWaves - uTime * 0.5 + seed * 7.0);
                  light = 0.1 + 2.8 * pow(smoothstep(0.7, 1.0, ph), 2.0) * step(seed, 0.85);`
-              : `float b = 0.5 + 0.5 * sin(uTime * 2.2 + seed * 47.0);
-                 light = 0.18 + 1.6 * pow(b, 5.0) + 0.6 * smoothstep(0.92, 1.0, fract(along - uTime * 0.25));`
+              : `float b = max(0.5 + 0.5 * sin(uTime * 2.2 + seed * 47.0), 0.0);
+                 light = 0.18 + 1.6 * pow(max(b, 0.0), 5.0) + 0.6 * smoothstep(0.92, 1.0, fract(along - uTime * 0.25));`
           }
           vec3 c = cColour * mask * light * uOn * uGain;
           gl_FragColor = vec4(c, 1.0);

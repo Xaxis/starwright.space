@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: machine
   focus: An automated line writing DNA, assembling it and loading it into a waiting chassis cell.
-  params: { shape: printer, spin: 0.2 }
+  params: { shape: printer, spin: 0.2, act: dna }

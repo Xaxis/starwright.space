@@ -2,11 +2,13 @@
  * A segmented space telescope: eighteen hexagonal mirror segments on a dark backplane, curved
  * to one focus, a secondary mirror held out on three struts, the tower that lifts the optics off
  * a five-layer sunshield, and the spacecraft bus beneath with its solar panel and dish. The
- * segments fly in and tile the mirror; light gathers to the secondary. The fleet is an array of
- * telescopes spread through space.
+ * segments fly in and tile the mirror, a wave of light runs out across them as they are brought
+ * into phase, and light gathers to the secondary. The fleet is an array of telescopes spread
+ * through space.
  */
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
-import { type Kit, LOCAL, type Model } from "./kit.ts";
+import { type Kit, LOCAL, type Model, mix, ramp } from "./kit.ts";
+import relay from "./relay.ts";
 
 const F = 3.2;
 const PITCH = 0.92;
@@ -14,6 +16,8 @@ const PITCH = 0.92;
 const GOLD = "#e9c77e";
 
 export default function telescope(kit: Kit): Model {
+  // A relay lens of film shares the telescope's place in the data, not its mirror.
+  if (kit.act === "relay") return relay(kit);
   const { T, m } = kit;
   const root = new T.Group();
   const obs = kit.group(root);
@@ -37,7 +41,7 @@ export default function telescope(kit: Kit): Model {
   const dishMat = kit.std({ color: "#d8d9dc", roughness: 0.4, side: T.DoubleSide });
   kit.mesh(dish, dishMat, bus, [0.4, -0.45, 0.5], [Math.PI, 0, 0.3]);
   kit.mesh(new T.SphereGeometry(0.04, 8, 6), m.accent, bus, [0.66, 0.1, 0.66]);
-  kit.part(bus, [0, -2.0, 0], [0, 0.6, 0], 0);
+  kit.part(bus, [0, -1.3, 0], [0, 0.6, 0], 0);
 
   // The sunshield: five layers, each a little smaller and higher.
   const shieldMat = kit.std({
@@ -90,6 +94,7 @@ export default function telescope(kit: Kit): Model {
   const segGeo = kit.cyl(0.5, 0.5, 0.06, 6);
   segGeo.rotateX(Math.PI / 2);
   // Gold over beryllium, as on the real ones; a touch rough so the room's lamps do not glare in it.
+  const gold = new T.Color(GOLD);
   const mirror = kit.std({ color: GOLD, metalness: 1, roughness: 0.42, envMapIntensity: 1.2 });
   const segs = new T.InstancedMesh(segGeo, mirror, cells2.length);
   const mm = new T.Matrix4();
@@ -103,12 +108,76 @@ export default function telescope(kit: Kit): Model {
     segs.setMatrixAt(i, mm.compose(p, q.setFromEuler(e), one));
   });
   optics.add(segs);
+
+  // Phasing: a light over each segment's face, lit by a front running out from the centre once
+  // every segment is home, and a faint ripple afterwards as the mirror holds its figure. Drawn on
+  // the machine itself only.
+  const faceGeo = kit.keep(new T.CircleGeometry(0.47, 6));
+  faceGeo.rotateZ(Math.PI / 6).translate(0, 0, 0.032);
+  const phaseU = {
+    uFront: { value: -1 },
+    uTime: { value: 0 },
+    uOn: { value: 0 },
+    uHold: { value: 0 },
+    cColour: { value: kit.accent.clone().lerp(new T.Color("#ffffff"), 0.35) },
+  };
+  const faces = new T.InstancedMesh(
+    faceGeo,
+    kit.keep(
+      new T.ShaderMaterial({
+        vertexShader: /* glsl */ `
+          ${VERT_HEAD}
+          varying float vR;
+          void main() {
+            ${LOCAL}
+            #ifdef USE_INSTANCING
+            vR = length((instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xy);
+            #else
+            vR = 0.0;
+            #endif
+            gl_Position = projectionMatrix * modelViewMatrix * local;
+            ${VERT_TAIL}
+          }`,
+        fragmentShader: /* glsl */ `
+          ${FRAG_HEAD}
+          uniform float uFront;
+          uniform float uTime;
+          uniform float uOn;
+          uniform float uHold;
+          uniform vec3 cColour;
+          varying float vR;
+          void main() {
+            // Soft and broad, so the front reads as a sheen passing over the gold rather than a
+            // flash that bloom spreads across the whole frame.
+            float z = (vR - uFront) / 0.75;
+            float wave = exp(-z * z);
+            float ripple = uHold * 0.05 * pow(max(0.5 + 0.5 * sin(uTime * 1.1 - vR * 2.4), 0.0), 4.0);
+            gl_FragColor = vec4(cColour * (0.22 * wave + ripple) * uOn, 1.0);
+            ${FRAG_TAIL}
+          }`,
+        uniforms: phaseU,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    ),
+    cells2.length,
+  );
+  for (let i = 0; i < cells2.length; i++) {
+    segs.getMatrixAt(i, mm);
+    faces.setMatrixAt(i, mm);
+  }
+  kit.solo(faces);
+  optics.add(faces);
   cells2.forEach(([x, y], i) => {
     const d = Math.hypot(x, y);
     kit.partAt(
       segs,
       i,
-      [(x / d) * 2.2, (y / d) * 2.2, 2.4],
+      [(x / d) * 1.0, (y / d) * 1.0, 1.1],
       [0.4, 0.6, 0],
       4 + (i / cells2.length) * 3,
     );
@@ -118,7 +187,7 @@ export default function telescope(kit: Kit): Model {
   const sec = kit.group(optics, [0, 0, F * 0.88]);
   kit.mesh(kit.cyl(0.3, 0.3, 0.06, 32).rotateX(Math.PI / 2), mirror, sec);
   kit.mesh(kit.cyl(0.32, 0.32, 0.12, 32).rotateX(Math.PI / 2), m.dark, sec, [0, 0, 0.08]);
-  kit.part(sec, [0, 0, 2.5], [0, 0, 1], 8);
+  kit.part(sec, [0, 0, 1.0], [0, 0, 1], 8);
   for (let k = 0; k < 3; k++) {
     const a = (k / 3) * Math.PI * 2 + Math.PI / 2;
     const strut = kit.tube(
@@ -133,7 +202,7 @@ export default function telescope(kit: Kit): Model {
     );
     kit.part(
       kit.mesh(strut, m.alu, optics),
-      [Math.cos(a) * 1.2, Math.sin(a) * 1.2, 1.2],
+      [Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.6],
       [0, 0, 0],
       7.5,
     );
@@ -204,10 +273,16 @@ export default function telescope(kit: Kit): Model {
       coneU.uOn.value = run;
       // Hundreds of mirrors glinting at once would bloom into fog: they dull as the fleet grows.
       const dull = (1 - kit.fade) / 0.6;
-      mirror.color.set(GOLD).multiplyScalar(1 - 0.3 * dull);
+      mirror.color.copy(gold).multiplyScalar(1 - 0.3 * dull);
       mirror.roughness = 0.42 + 0.33 * dull;
       coneU.uTime.value = time * kit.speed + p * 3;
       focus.material.opacity = 0.7 * run;
+      // The front runs out once the last segment has landed, ahead of the light gathering.
+      const phasing = ramp(p, 0.22, 0.42);
+      phaseU.uFront.value = mix(-1.2, 3.6, phasing);
+      phaseU.uHold.value = phasing;
+      phaseU.uOn.value = kit.fade * ramp(p, 0.2, 0.23);
+      phaseU.uTime.value = time * kit.speed + p * 3;
     },
   };
 }

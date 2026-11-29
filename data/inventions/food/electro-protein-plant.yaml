@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: machine
   focus: An electrolyser and a gas fermenter paired in one skid, air and power in, protein flour out.
-  params: { shape: electrolyser, spin: 0.3 }
+  params: { shape: electrolyser, spin: 0.3, act: protein }

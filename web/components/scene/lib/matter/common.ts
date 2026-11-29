@@ -17,6 +17,8 @@ export const ramp = (x: number, a: number, b: number) => {
   return t * t * (3 - 2 * t);
 };
 
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
 /** A share from params (a number, or a model value already filled in), clamped to 0..1. */
 export function share(v: Params[string] | undefined, fallback: number): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : Number.NaN;
@@ -307,6 +309,8 @@ export interface SolidOptions {
   heat?: { value: number };
   heatColour?: string;
   emit?: string;
+  /** How much of the daylight reaches it, 0 to 1 (1 if left out): night dims the light, not the heat. */
+  day?: { value: number };
 }
 
 /**
@@ -346,6 +350,7 @@ export function solid(ctx: KindContext, bin: Bin, o: SolidOptions): THREE.Shader
         uniform float uGloss;
         uniform float uPanel;
         uniform vec2 uWedge;
+        uniform float uDay;
         varying vec3 vW;
         varying vec3 vN;
         void main() {
@@ -365,6 +370,7 @@ export function solid(ctx: KindContext, bin: Bin, o: SolidOptions): THREE.Shader
           vec3 c = lit(base, N, V, cRim);
           float fres = 0.04 + 0.96 * pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 5.0);
           c += env(reflect(-V, N)) * fres * uGloss;
+          c *= uDay;
           float d = length(vW);
           c += cHeat * uHeat * max(dot(N, -vW / max(d, 1e-4)), 0.0) / (1.0 + d * d * 1.5) * (inside ? 1.6 : 1.0);
           c += cEmit;
@@ -380,6 +386,7 @@ export function solid(ctx: KindContext, bin: Bin, o: SolidOptions): THREE.Shader
         uGloss: { value: o.gloss ?? 0.5 },
         uPanel: { value: o.panel ?? 0 },
         uWedge: { value: new T.Vector2(...(o.wedge ?? [0, 0])) },
+        uDay: o.day ?? { value: 1 },
       },
       side: T.DoubleSide,
     }),

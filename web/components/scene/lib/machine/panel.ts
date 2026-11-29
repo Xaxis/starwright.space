@@ -5,12 +5,15 @@
  * turns through the Sun's reflection. The fleet is a solar farm, row after row to the horizon.
  */
 import { type Kit, type Model, ramp } from "./kit.ts";
+import sorbent from "./sorbent.ts";
 
 const H = 1.75;
 const MW = 1.1;
 const ML = 2.2;
 
 export default function panel(kit: Kit): Model {
+  // A sorbent water harvester shares the solar table's place in the data, not its modules.
+  if (kit.act === "sorbent") return sorbent(kit);
   const { T, m } = kit;
   const root = new T.Group();
 
@@ -40,8 +43,10 @@ export default function panel(kit: Kit): Model {
       map: cellTex,
       roughness: 0.32,
       metalness: 0.35,
-      clearcoat: 1,
-      clearcoatRoughness: 0.03,
+      // The table turns to put the Sun's reflection in view, so a mirror-smooth coat would throw a
+      // highlight bright enough for bloom to white out the frame; the glint sprite stands in for it.
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.32,
     }),
   );
   const glass = kit.keep(
@@ -49,10 +54,10 @@ export default function panel(kit: Kit): Model {
       color: "#cfe0ff",
       transparent: true,
       opacity: 0.12,
-      roughness: 0.02,
+      roughness: 0.25,
       metalness: 0,
       clearcoat: 1,
-      clearcoatRoughness: 0.02,
+      clearcoatRoughness: 0.28,
       depthWrite: false,
     }),
   );
@@ -95,12 +100,19 @@ export default function panel(kit: Kit): Model {
     );
     pane.userData.noGhost = true;
     kit.part(tray, [0, 0.7, 0], [0, 0, 0.3], 1 + k * 0.5);
-    kit.part(sheet, [0, 1.4, 0], [0, 0, -0.3], 1.2 + k * 0.5);
-    kit.part(pane, [0, 2.1, 0], [0.2, 0, 0], 1.4 + k * 0.5);
+    kit.part(sheet, [0, 1.05, 0], [0, 0, -0.3], 1.2 + k * 0.5);
+    kit.part(pane, [0, 1.5, 0], [0.2, 0, 0], 1.4 + k * 0.5);
   }
 
   // The glint: a star where the table's face bisects the Sun and the eye.
-  const glint = kit.glow(new T.Color("#fff6e0").multiplyScalar(3), 1.6, table, [0.3, 0.06, 0.4], 0);
+  // Bright enough to read as the Sun's reflection, soft enough that bloom keeps it a star.
+  const glint = kit.glow(
+    new T.Color("#fff6e0").multiplyScalar(1.3),
+    1.2,
+    table,
+    [0.3, 0.06, 0.4],
+    0,
+  );
   kit.solo(glint);
   const normal = new T.Vector3();
   const half = new T.Vector3();
@@ -125,8 +137,9 @@ export default function panel(kit: Kit): Model {
       table.rotation.z = aim + (p - 0.3) * 0.9 + Math.sin(time * 0.3 * kit.speed) * 0.3 * run;
       normal.set(0, 1, 0).applyQuaternion(table.getWorldQuaternion(q));
       const k = Math.max(0, normal.dot(half));
-      glint.material.opacity = k ** 40 * ramp(p, 0.12, 0.22);
-      glint.scale.setScalar(1.2 + 2.5 * k ** 80);
+      // A broad peak, so the glint swells and fades over a stretch of the story, not one step.
+      glint.material.opacity = 0.85 * k ** 16 * ramp(p, 0.08, 0.3);
+      glint.scale.setScalar(0.9 + 1.2 * k ** 40);
     },
   };
 }

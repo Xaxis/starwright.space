@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: launch
   focus: Interceptors leaving Earth one after another, each aimed by what the last one did.
-  params: { method: rocket, cadence: 0.8, world: earth }
+  params: { method: rocket, cadence: 0.8, world: earth, target: true }

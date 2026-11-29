@@ -251,7 +251,9 @@ export function Scene3D(p: SceneProps) {
         data-picked={picked ? "1" : undefined}
       >
         {!open ? tip : null}
-        {mode === "still" && still ? (
+        {mode !== "none" && still ? (
+          // The scene's last frame stays under the canvas, so a scene coming back to life fades in
+          // over itself rather than over black.
           // biome-ignore lint/performance/noImgElement: a data URL of the canvas's last frame; nothing to optimise
           <img className="scene-still" src={still} alt="" />
         ) : null}
@@ -286,7 +288,7 @@ export function Scene3D(p: SceneProps) {
         ) : null}
       </div>
       {beat?.meter ? (
-        <p className="scene-meter" aria-hidden="true">
+        <p className="scene-meter" aria-hidden="true" key={beat.at}>
           {beat.meter}
         </p>
       ) : null}
@@ -347,8 +349,13 @@ function StoryBar(p: {
   return (
     <div className="story">
       <p className="story-caption" aria-live="off">
-        <span className="story-title">{p.beat?.title}</span>
-        <span className="story-text">{p.beat?.caption}</span>
+        {/* Keyed by beat, so each new beat's words settle in. */}
+        <span className="story-title" key={`title-${i}`}>
+          {p.beat?.title}
+        </span>
+        <span className="story-text" key={`text-${i}`}>
+          {p.beat?.caption}
+        </span>
       </p>
       <div className="story-controls">
         <button

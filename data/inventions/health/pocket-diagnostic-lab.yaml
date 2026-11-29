@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: machine
   focus: A handheld reader with a sample cartridge, giving an interpreted result on its screen.
-  params: { shape: chip, spin: 0.1 }
+  params: { shape: chip, spin: 0.1, act: reader }

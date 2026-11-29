@@ -86,4 +86,4 @@ risks: >-
 scene:
   kind: machine
   focus: A robot arm at the lab's side line, testing a part while the main line runs on behind it.
-  params: { shape: arm, spin: 0.4 }
+  params: { shape: arm, spin: 0.4, act: test }

@@ -91,4 +91,4 @@ risks: >-
 scene:
   kind: machine
   focus: A collector's film catching a flicker of laser light and glinting back its answer.
-  params: { shape: sail, spin: 0.2 }
+  params: { shape: sail, spin: 0.2, act: glint }

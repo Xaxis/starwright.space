@@ -9,7 +9,15 @@
  */
 import type * as THREE from "three";
 import { makeFleet } from "../lib/machine/fleet.ts";
-import { assembler, type Kit, type Model, makeKit, mix, ramp } from "../lib/machine/kit.ts";
+import {
+  type Assembler,
+  assembler,
+  type Kit,
+  type Model,
+  makeKit,
+  mix,
+  ramp,
+} from "../lib/machine/kit.ts";
 import { SHAPES, type Shape } from "../lib/machine/shapes.ts";
 import { makeStage } from "../lib/machine/stage.ts";
 import type { Beat, Kind, View } from "../types.ts";
@@ -41,8 +49,8 @@ const machine: Kind = (ctx) => {
   const fleet = makeFleet(kit, model.root, model.layout, fwd);
   ctx.scene.add(fleet.group);
   const stage = makeStage(kit, model.setting, s, az0);
-  const ghost = makeGhost(kit, model);
   const assemble = assembler(kit);
+  const ghost = makeGhost(kit, model, assemble);
 
   /** Copies showing at progress p: none, then one, a few, tens, hundreds, in powers of the most. */
   const copies = (p: number) =>
@@ -52,10 +60,20 @@ const machine: Kind = (ctx) => {
     return model.layout.kind === "line" ? reach * 0.9 + s * 3 : reach * 0.95 + s * 2.2;
   };
 
-  // The camera's path: keys every quarter of the story, joined smoothly.
+  // The camera's path: keys every quarter of the story, joined smoothly. The first stands back far
+  // enough to hold every part while they are still flown out.
+  const open = fitExploded(kit, model, centre, az0 - 0.3, el0 + 0.1);
+  const start = model.reach?.(0) ?? model.start ?? s;
+  const early = model.reach?.(0.25) ?? mix(start, s, 0.6);
   const keys = [
-    { d: 3.3 * (model.start ?? s), az: az0 - 0.3, el: el0 + 0.1, ahead: 0, drop: 0 },
-    { d: 2.7 * mix(model.start ?? s, s, 0.6), az: az0 + 0.1, el: el0, ahead: 0, drop: 0 },
+    {
+      d: Math.max(3.3 * start, open),
+      az: az0 - 0.3,
+      el: el0 + 0.1,
+      ahead: 0,
+      drop: 0,
+    },
+    { d: 2.7 * early, az: az0 + 0.1, el: el0, ahead: 0, drop: 0 },
     { d: 3.0 * s, az: az0 + 0.45, el: el0 + 0.04, ahead: 0, drop: 0 },
     {
       d: Math.max(3.4 * s, far(0.75)),
@@ -72,18 +90,24 @@ const machine: Kind = (ctx) => {
       (c - a) * u +
       (2 * a - 5 * b + 4 * c - d) * u * u +
       (3 * b - a - 3 * c + d) * u * u * u);
+  // Past either end the keys are mirrored, so the path sets off from the first key and arrives at
+  // the last with no speed: the opening and closing frames are held, not passed through.
+  const last = keys.length - 1;
   const at = (p: number, f: (k: (typeof keys)[number]) => number) => {
-    const x = Math.min(0.99999, Math.max(0, p)) * (keys.length - 1);
+    const x = Math.min(0.99999, Math.max(0, p)) * last;
     const i = Math.floor(x);
     const u = x - i;
-    const k = (j: number) =>
-      f(keys[Math.min(keys.length - 1, Math.max(0, j))] as (typeof keys)[number]);
+    const k = (j: number) => {
+      const m = j < 0 ? -j : j > last ? 2 * last - j : j;
+      return f(keys[m] as (typeof keys)[number]);
+    };
     return cr(k(i - 1), k(i), k(i + 1), k(i + 2), u);
   };
   const target = new T.Vector3();
   const pos = new T.Vector3();
   const pose = (p: number): View => {
-    const d = Math.exp(at(p, (k) => Math.log(k.d)));
+    // A machine that grows through the story (a sail unfurling) never outgrows the frame.
+    const d = Math.max(Math.exp(at(p, (k) => Math.log(k.d))), 2.6 * (model.reach?.(p) ?? 0));
     const az = at(p, (k) => k.az);
     const el = at(p, (k) => k.el);
     const ahead = at(p, (k) => k.ahead);
@@ -128,15 +152,17 @@ const machine: Kind = (ctx) => {
     pose,
     update(time, dt, p) {
       const a = ramp(p, 0.01, BUILT);
-      assemble(a);
-      ghost.set(a);
+      assemble.set(a, time);
       const run = ramp(p, RUNNING[0], RUNNING[1]);
       kit.fade = 1 - 0.6 * ramp(p, MULTIPLY + 0.05, 1);
-      kit.m.accent.emissiveIntensity = 3 * kit.fade;
-      kit.m.strip.emissiveIntensity = 1.3 * kit.fade;
-      kit.m.lamp.emissiveIntensity = 4 * kit.fade;
+      // Its lamps and light strips glow low while it is in pieces and come up as it starts work.
+      const power = kit.fade * (0.3 + 0.7 * run);
+      kit.m.accent.emissiveIntensity = 3 * power;
+      kit.m.strip.emissiveIntensity = 1.3 * power;
+      kit.m.lamp.emissiveIntensity = 4 * power;
       model.update(time, dt, run, p);
       model.root.updateMatrixWorld(true);
+      ghost.set(a, time);
       fleet.show(copies(p));
       fleet.update();
       ctx.camera.getWorldPosition(look);
@@ -155,24 +181,102 @@ const machine: Kind = (ctx) => {
   };
 };
 
-/** The machine's outline in light, drawn where each part belongs, fading as the parts arrive. */
-function makeGhost(kit: Kit, model: Model) {
+/**
+ * How far a camera looking at the centre from azimuth az and elevation el must stand for every
+ * part, flown out as the story opens, to sit inside the frame with a margin (for the camera's slow
+ * drift, and for panels a little narrower than 16:10). Measured once, from the parts' geometry.
+ */
+function fitExploded(kit: Kit, model: Model, centre: THREE.Vector3, az: number, el: number) {
   const { T } = kit;
   model.root.updateMatrixWorld(true);
-  const inv = model.root.matrixWorld.clone().invert();
-  const mat = kit.keep(
-    new T.LineBasicMaterial({
-      color: kit.accent.clone().multiplyScalar(1.6),
-      transparent: true,
-      opacity: 0.5,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-    }),
-  );
-  const group = new T.Group();
-  model.root.add(group);
-  kit.solo(group);
-  const moving = new Set(kit.parts.map((x) => x.obj));
+  const dir = new T.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+  const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), dir).normalize();
+  const up = new T.Vector3().crossVectors(dir, right);
+  // Half the 40 degree field of view, less a margin; the width allows an aspect of 1.45.
+  const ty = Math.tan((20 * Math.PI) / 180) * 0.85;
+  const tx = ty * 1.45;
+  const q = new T.Vector3();
+  const off = new T.Vector3();
+  const box = new T.Box3();
+  const inst = new T.Matrix4();
+  const world = new T.Matrix4();
+  const turn = new T.Matrix3();
+  let need = 0;
+  const fit = (mesh: THREE.Mesh, at?: THREE.Matrix4) => {
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    box
+      .copy(g.boundingBox as THREE.Box3)
+      .applyMatrix4(at ? world.multiplyMatrices(mesh.matrixWorld, at) : mesh.matrixWorld);
+    for (let i = 0; i < 8; i++) {
+      q.set(
+        i & 1 ? box.max.x : box.min.x,
+        i & 2 ? box.max.y : box.min.y,
+        i & 4 ? box.max.z : box.min.z,
+      )
+        .add(off)
+        .sub(centre);
+      const z = q.dot(dir);
+      need = Math.max(need, z + Math.abs(q.dot(up)) / ty, z + Math.abs(q.dot(right)) / tx);
+    }
+  };
+  // A part flown out carries any parts inside it, so offsets add up the chain of parts.
+  const flown = new Map<THREE.Object3D, THREE.Vector3>();
+  for (const part of kit.parts) {
+    const frame = turn.setFromMatrix4((part.obj.parent ?? model.root).matrixWorld);
+    flown.set(part.obj, part.from.clone().applyMatrix3(frame));
+  }
+  const lift = (o: THREE.Object3D) => {
+    let any = false;
+    off.set(0, 0, 0);
+    for (let a: THREE.Object3D | null = o; a; a = a.parent) {
+      const v = flown.get(a);
+      if (v) {
+        off.add(v);
+        any = true;
+      }
+    }
+    return any;
+  };
+  model.root.traverse((o) => {
+    const mesh = o as THREE.InstancedMesh;
+    if (!mesh.isMesh || o.userData.solo || !lift(o)) return;
+    if (!mesh.isInstancedMesh) return fit(mesh);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, inst);
+      fit(mesh, inst);
+    }
+  });
+  for (const slot of kit.slots) {
+    lift(slot.mesh);
+    off.add(q.copy(slot.from).applyMatrix3(turn.setFromMatrix4(slot.mesh.matrixWorld)));
+    fit(slot.mesh, inst.compose(slot.pos, slot.quat, slot.scale));
+  }
+  return need;
+}
+
+/**
+ * The machine's outline in light, drawn where each part belongs. Each part's outline breathes
+ * while it waits, brightens as the part closes in, and dissolves into it as it lands, so the
+ * reader sees the machine fill in one part at a time. An outline hangs from its part's parent at
+ * the part's home, and follows whatever moves inside the part (a print head dropping to the bed),
+ * so it always shows where the part will be. Call set after the machine's matrices are current.
+ */
+function makeGhost(kit: Kit, model: Model, assemble: Assembler) {
+  const { T } = kit;
+  model.root.updateMatrixWorld(true);
+  const colour = kit.accent.clone().multiplyScalar(1.6);
+  type Line = { line: THREE.LineSegments; mesh: THREE.Mesh };
+  type Ghost = {
+    part: (typeof kit.parts)[number];
+    home: THREE.Matrix4;
+    mat: THREE.LineBasicMaterial;
+    lines: Line[];
+    k: number;
+  };
+  const ghosts = new Map<THREE.Object3D, Ghost>();
+  const owner = new Map(kit.parts.map((x) => [x.obj, x]));
+  const found: [THREE.Mesh, (typeof kit.parts)[number]][] = [];
   model.root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (
@@ -182,19 +286,52 @@ function makeGhost(kit: Kit, model: Model) {
       o.userData.noGhost
     )
       return;
-    let inPart = false;
-    for (let a: THREE.Object3D | null = o; a; a = a.parent) if (moving.has(a)) inPart = true;
-    if (!inPart) return;
-    const edges = kit.keep(new T.EdgesGeometry(m.geometry, 32));
-    const line = new T.LineSegments(edges, mat);
-    line.matrixAutoUpdate = false;
-    line.matrix.copy(inv).multiply(m.matrixWorld);
-    group.add(line);
+    let part: (typeof kit.parts)[number] | undefined;
+    for (let a: THREE.Object3D | null = o; a && !part; a = a.parent) part = owner.get(a);
+    if (part) found.push([m, part]);
   });
+  for (const [mesh, part] of found) {
+    let g = ghosts.get(part.obj);
+    if (!g) {
+      g = {
+        part,
+        home: part.obj.matrix.clone(),
+        mat: kit.keep(
+          new T.LineBasicMaterial({
+            color: colour,
+            transparent: true,
+            opacity: 0,
+            blending: T.AdditiveBlending,
+            depthWrite: false,
+          }),
+        ),
+        lines: [],
+        k: ghosts.size,
+      };
+      ghosts.set(part.obj, g);
+    }
+    const line = new T.LineSegments(kit.keep(new T.EdgesGeometry(mesh.geometry, 32)), g.mat);
+    line.matrixAutoUpdate = false;
+    kit.solo(line);
+    (part.obj.parent ?? model.root).add(line);
+    g.lines.push({ line, mesh });
+  }
+  const all = [...ghosts.values()];
+  const within = new T.Matrix4();
   return {
-    set(a: number) {
-      mat.opacity = 0.3 * (1 - a) ** 0.7;
-      group.visible = a < 0.999;
+    set(a: number, time: number) {
+      for (const g of all) {
+        // x runs from 0 when the part sets off to 1 as it lands.
+        const x = assemble.journey(g.part.order, a);
+        const wait = 0.26 * (1 - ramp(x, 0.45, 1)) * (0.8 + 0.2 * Math.sin(time * 1.7 + g.k * 1.9));
+        const near = Math.sin(Math.PI * Math.min(1, Math.max(0, (x - 0.55) / 0.45))) ** 2;
+        g.mat.opacity = wait + 0.42 * near;
+        g.mat.visible = g.mat.opacity > 0.002;
+        if (!g.mat.visible) continue;
+        // Home in the parent's frame, times where the mesh now sits within its part.
+        within.copy(g.part.obj.matrixWorld).invert().premultiply(g.home);
+        for (const l of g.lines) l.line.matrix.multiplyMatrices(within, l.mesh.matrixWorld);
+      }
     },
     dispose() {},
   };

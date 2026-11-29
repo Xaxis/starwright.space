@@ -2,9 +2,9 @@
  * Atom by atom, the structures the lattice kind can draw, in units of a bond length. Each is real
  * geometry: graphene's honeycomb, a nanotube rolled from it along a chiral vector (n, m), the
  * diamond cubic (also silicon's), a close-packed metal, the ABX3 perovskite with its corner-sharing
- * octahedra, a silicate network of SiO4 tetrahedra, polyethylene's zigzag chains, a cross-beta
- * protein fibre, and hexagonal ice. Each atom also gets the order it arrives in and where it flies
- * in from, so the scene can assemble it.
+ * octahedra, a silicate network of SiO4 tetrahedra, the same tetrahedra in glass's random network,
+ * polyethylene's zigzag chains, a cross-beta protein fibre, and hexagonal ice. Each atom also gets
+ * the order it arrives in and where it flies in from, so the scene can assemble it.
  */
 import { onSphere, rng } from "./common.ts";
 
@@ -15,6 +15,7 @@ export type Structure =
   | "metal"
   | "perovskite"
   | "silicate"
+  | "glass"
   | "polymer"
   | "protein"
   | "ice";
@@ -33,8 +34,10 @@ export type BondType = 0 | 1 | 2;
 
 export interface Crystal {
   n: number;
-  /** xyz per atom. */
+  /** xyz per atom: where it belongs. */
   site: Float32Array;
+  /** xyz per atom: how far a displaced atom sits off its site (zero for the rest). */
+  shift: Float32Array;
   /** Offset from the site to where the atom starts its flight. */
   from: Float32Array;
   /** Per atom: arrival (0 to 1), element, defect (0 none, 1 vacancy, 2 displaced), seed. */
@@ -59,6 +62,8 @@ export interface Crystal {
   ripple: number;
   /** Where new atoms come from, for the feedstock drifting in. */
   source: [number, number, number];
+  /** Whether displaced atoms settle back onto their sites over the story (glass annealing). */
+  heals: boolean;
 }
 
 interface Raw {
@@ -140,8 +145,12 @@ function bondsWithin(r: Raw, rules: [number, number, number, BondType][]) {
 /** Arrival from a sort key: an even rate, so each beat adds the same share of atoms. */
 function finish(
   r: Raw,
-  o: Omit<Crystal, "n" | "site" | "from" | "info" | "bonds" | "order" | "octa"> & {
+  o: Omit<
+    Crystal,
+    "n" | "site" | "shift" | "from" | "info" | "bonds" | "order" | "octa" | "heals"
+  > & {
     octa?: number[];
+    heals?: boolean;
   },
   defects: number,
   seed: number,
@@ -168,6 +177,7 @@ function finish(
   // Defects: a share of the leaders is missing (a vacancy) or knocked off its site.
   const defect = new Float32Array(n);
   const site = new Float32Array(r.site);
+  const shift = new Float32Array(n * 3);
   const want = Math.round(defects * leaders.length);
   const pool = leaders.filter((i) => !(o.octa ?? []).includes(i));
   for (let k = 0; k < want && pool.length; k++) {
@@ -176,9 +186,7 @@ function finish(
     else {
       defect[pick] = 2;
       const [a, b, c] = onSphere(rand);
-      site[pick * 3] = (site[pick * 3] as number) + a * 0.42;
-      site[pick * 3 + 1] = (site[pick * 3 + 1] as number) + b * 0.42;
-      site[pick * 3 + 2] = (site[pick * 3 + 2] as number) + c * 0.42;
+      shift.set([a * 0.42, b * 0.42, c * 0.42], pick * 3);
     }
   }
   const info = new Float32Array(n * 4);
@@ -197,7 +205,43 @@ function finish(
     bonds.push(i, j, r.bonds[k + 2] as number);
   }
   const order = [...Array(n).keys()].sort((a, b) => (born[a] as number) - (born[b] as number));
-  return { ...o, n, site, from: new Float32Array(r.from), info, bonds, order, octa: o.octa ?? [] };
+  return {
+    ...o,
+    n,
+    site,
+    shift,
+    from: new Float32Array(r.from),
+    info,
+    bonds,
+    order,
+    octa: o.octa ?? [],
+    heals: o.heals ?? false,
+  };
+}
+
+/** The bridging oxygen between two silicons: off the middle of the line between them, at right
+ * angles to it, so both Si-O bonds stay the same length and the Si-O-Si angle is about 147 degrees. */
+function bridge(
+  rand: () => number,
+  A: [number, number, number],
+  B: [number, number, number],
+  bend: number,
+): [number, number, number] {
+  const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+  const lu = Math.hypot(u[0] as number, u[1] as number, u[2] as number) || 1;
+  const [x, y, z] = onSphere(rand);
+  const along = (x * (u[0] as number) + y * (u[1] as number) + z * (u[2] as number)) / lu;
+  const d = [
+    x - (along * (u[0] as number)) / lu,
+    y - (along * (u[1] as number)) / lu,
+    z - (along * (u[2] as number)) / lu,
+  ];
+  const ld = Math.hypot(d[0] as number, d[1] as number, d[2] as number) || 1;
+  return [
+    (A[0] + B[0]) / 2 + ((d[0] as number) / ld) * bend,
+    (A[1] + B[1]) / 2 + ((d[1] as number) / ld) * bend,
+    (A[2] + B[2]) / 2 + ((d[2] as number) / ld) * bend,
+  ];
 }
 
 /** A flight in from above: a random direction in the upper half, some distance out. */
@@ -479,7 +523,8 @@ function silicate(detail: number, defects: number): Crystal {
   const r = raw();
   const rand = rng(61);
   // SiO4 tetrahedra joined at their corners: silicon on diamond sites, an oxygen bridging each
-  // pair, bent off the line between them as in quartz and glass. Disorder is the glass.
+  // pair, bent off the line between them, as in cristobalite. A crystal: its only disorder is the
+  // atoms' own small offsets; its flaws are the vacancies and displaced atoms finish() adds.
   const a = (2 * 4) / S3;
   const N = 2 + Math.round(detail);
   const fcc = [
@@ -489,7 +534,7 @@ function silicate(detail: number, defects: number): Crystal {
     [0.5, 0.5, 0],
   ];
   const half = (N * a) / 2;
-  const disorder = 0.12 + defects * 1.4;
+  const disorder = 0.05;
   const si: [number, number, number][] = [];
   for (let i = 0; i < N; i++)
     for (let j = 0; j < N; j++)
@@ -518,17 +563,13 @@ function silicate(detail: number, defects: number): Crystal {
       const A = si[p] as [number, number, number];
       const B = si[q] as [number, number, number];
       if (Math.abs(Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]) - 2) > 0.05) continue;
-      const [bx, by, bz] = onSphere(rand);
       const j = jit();
-      const mid: [number, number, number] = [
-        (A[0] + B[0]) / 2 + bx * 0.3 + j[0],
-        (A[1] + B[1]) / 2 + by * 0.3 + j[1],
-        (A[2] + B[2]) / 2 + bz * 0.3 + j[2],
-      ];
+      const b = bridge(rand, A, B, 0.3);
+      const mid: [number, number, number] = [b[0] + j[0], b[1] + j[1], b[2] + j[2]];
       const o = add(r, ...mid, 1, key(mid[1]), fromAbove(rand, 9));
       r.bonds.push(siIdx[p] as number, o, 0, siIdx[q] as number, o, 0);
     }
-  // Calcium (cement) or calcium and sodium (glass) in some of the open cages.
+  // Calcium in some of the open cages, as in a calcium silicate.
   for (let i = 0; i < N; i++)
     for (let j = 0; j < N; j++)
       for (let k = 0; k < N; k++)
@@ -564,6 +605,180 @@ function silicate(detail: number, defects: number): Crystal {
 }
 
 /** A random coil for a chain to start from: a walk with some persistence, one bond per step. */
+function glass(detail: number, defects: number): Crystal {
+  const r = raw();
+  const rand = rng(67);
+  // A continuous random network, as Zachariasen described glass: every silicon in a tetrahedron of
+  // four oxygens and every bridging oxygen shared by two silicons, as in the crystal, but the rings
+  // between them come in every size and nothing repeats. Silicons are scattered at silica glass's
+  // density (a little under the crystal's), no closer than their real spacing, joined to their
+  // nearest neighbours up to four (no two links from one silicon closer than the tetrahedron allows),
+  // and the links relaxed toward the Si-Si distance of 2.
+  const L = (2 + Math.round(detail)) * (8 / S3);
+  const half = L / 2;
+  const want = Math.round(0.077 * L ** 3);
+  const si: [number, number, number][] = [];
+  for (let t = 0; si.length < want && t < want * 600; t++) {
+    const p: [number, number, number] = [
+      (rand() - 0.5) * L,
+      (rand() - 0.5) * L,
+      (rand() - 0.5) * L,
+    ];
+    if (si.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 1.75)) si.push(p);
+  }
+  const n = si.length;
+  const links: [number, number][] = [];
+  const nbr: number[][] = si.map(() => []);
+  const linked = new Set<number>();
+  const unit = (i: number, j: number): [number, number, number] => {
+    const A = si[i] as [number, number, number];
+    const B = si[j] as [number, number, number];
+    const l = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]) || 1;
+    return [(B[0] - A[0]) / l, (B[1] - A[1]) / l, (B[2] - A[2]) / l];
+  };
+  // A tetrahedron's bonds are 109 degrees apart; let a glass bend them, but not below 75.
+  const fits = (i: number, j: number) => {
+    const u = unit(i, j);
+    return (nbr[i] as number[]).every((k) => {
+      const v = unit(i, k);
+      return u[0] * v[0] + u[1] * v[1] + u[2] * v[2] < 0.26;
+    });
+  };
+  const join = (cut: number) => {
+    const pairs: [number, number, number][] = [];
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const A = si[i] as [number, number, number];
+        const B = si[j] as [number, number, number];
+        const d = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
+        if (d < cut) pairs.push([Math.abs(d - 2), i, j]);
+      }
+    pairs.sort((a, b) => a[0] - b[0]);
+    for (const [, i, j] of pairs) {
+      const ni = nbr[i] as number[];
+      const nj = nbr[j] as number[];
+      if (ni.length >= 4 || nj.length >= 4 || linked.has(i * n + j)) continue;
+      if (!fits(i, j) || !fits(j, i)) continue;
+      links.push([i, j]);
+      linked.add(i * n + j);
+      ni.push(j);
+      nj.push(i);
+    }
+  };
+  // Relax: each link pulls toward length 2, inside the block. Joining again after each relaxation
+  // lets silicons that have drawn together link up, until most oxygens bridge two of them.
+  const relax = () => {
+    for (let it = 0; it < 30; it++) {
+      for (const [i, j] of links) {
+        const A = si[i] as [number, number, number];
+        const B = si[j] as [number, number, number];
+        const d = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]) || 1;
+        const k = ((d - 2) / d) * 0.25;
+        for (let c = 0; c < 3; c++) {
+          const m = ((B[c] as number) - (A[c] as number)) * k;
+          A[c] = (A[c] as number) + m;
+          B[c] = (B[c] as number) - m;
+        }
+      }
+      for (const A of si)
+        for (let c = 0; c < 3; c++) A[c] = Math.max(-half, Math.min(half, A[c] as number));
+    }
+  };
+  for (const cut of [2.6, 2.9, 3.1]) {
+    join(cut);
+    relax();
+  }
+  const key = (y: number) => (y + half) * 3 + rand() * 4;
+  const siIdx = si.map(([x, y, z]) => add(r, x, y, z, 0, key(y), fromAbove(rand, 9)));
+  const dirs: [number, number, number][][] = si.map(() => []);
+  const placed: [number, number, number][] = [...si];
+  // A bridging oxygen on each link, bent off the line as the Si-O-Si angle of about 144 degrees has it.
+  for (const [i, j] of links) {
+    const A = si[i] as [number, number, number];
+    const B = si[j] as [number, number, number];
+    const mid = bridge(rand, A, B, 0.3);
+    const o = add(r, ...mid, 1, key(mid[1]), fromAbove(rand, 9));
+    r.bonds.push(siIdx[i] as number, o, 0, siIdx[j] as number, o, 0);
+    placed.push(mid);
+    for (const [s, P] of [
+      [i, A],
+      [j, B],
+    ] as const) {
+      const l = Math.hypot(mid[0] - P[0], mid[1] - P[1], mid[2] - P[2]) || 1;
+      (dirs[s] as [number, number, number][]).push([
+        (mid[0] - P[0]) / l,
+        (mid[1] - P[1]) / l,
+        (mid[2] - P[2]) / l,
+      ]);
+    }
+  }
+  // A silicon with fewer than four links keeps its tetrahedron with non-bridging oxygens, each
+  // pointing away from the oxygens it has and clear of its neighbours' atoms; a sodium sits beside
+  // some of them, as in window glass.
+  si.forEach((P, s) => {
+    const own = dirs[s] as [number, number, number][];
+    if (own.length >= 4) return;
+    const near = placed.filter((a) => Math.hypot(P[0] - a[0], P[1] - a[1], P[2] - a[2]) < 3.2);
+    const room = (q: [number, number, number]) =>
+      Math.min(...near.map((a) => Math.hypot(q[0] - a[0], q[1] - a[1], q[2] - a[2])));
+    while (own.length < 4) {
+      let best: [number, number, number] = [0, 1, 0];
+      let score = Number.NEGATIVE_INFINITY;
+      for (let t = 0; t < 32; t++) {
+        const d = onSphere(rand);
+        const spread = -Math.max(...own.map((q) => d[0] * q[0] + d[1] * q[1] + d[2] * q[2]), -1);
+        const sc = spread + 2 * Math.min(0, room([P[0] + d[0], P[1] + d[1], P[2] + d[2]]) - 1.1);
+        if (sc > score) {
+          score = sc;
+          best = d;
+        }
+      }
+      own.push(best);
+      const op: [number, number, number] = [P[0] + best[0], P[1] + best[1], P[2] + best[2]];
+      const o = add(r, ...op, 1, key(op[1]), fromAbove(rand, 9));
+      r.bonds.push(siIdx[s] as number, o, 0);
+      placed.push(op);
+      near.push(op);
+      const na: [number, number, number] = [
+        op[0] + best[0] * 1.5,
+        op[1] + best[1] * 1.5,
+        op[2] + best[2] * 1.5,
+      ];
+      const inside = Math.max(...na.map(Math.abs)) < half - 0.3;
+      const clear = placed.every((q) => Math.hypot(na[0] - q[0], na[1] - q[1], na[2] - q[2]) > 1.2);
+      if (inside && clear && rand() < 0.5) {
+        add(r, ...na, 2, key(na[1]), fromAbove(rand, 9));
+        placed.push(na);
+        near.push(na);
+      }
+    }
+  });
+  return finish(
+    r,
+    {
+      elements: [
+        { colour: "#f2c46d", radius: 0.3 },
+        { colour: "#ff5a48", radius: 0.32 },
+        { colour: "#8fb8ff", radius: 0.44 },
+      ],
+      radius: half,
+      base: -half - 0.4,
+      fibre: 0,
+      length: 0,
+      form: "film",
+      window: 0.1,
+      jiggle: 0.035,
+      ripple: 0,
+      source: [0, half + 7, 0],
+      heals: true,
+    },
+    defects,
+    68,
+    // Glass's flaws are atoms out of place, which annealing settles; it has no lattice to leave holes in.
+    false,
+  );
+}
+
 function coil(
   rand: () => number,
   start: [number, number, number],
@@ -848,6 +1063,7 @@ const MAKERS: Record<Structure, (detail: number, defects: number) => Crystal> = 
   metal,
   perovskite,
   silicate,
+  glass,
   polymer,
   protein,
   ice,

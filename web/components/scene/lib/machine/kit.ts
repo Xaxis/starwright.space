@@ -62,8 +62,11 @@ export interface Model {
   look?: [number, number];
   /** Elevation of the last, far shot, radians. */
   lookFar?: number;
-  /** How big the machine is at the very start, when that differs (a sail still furled). */
+  /** How big the machine is at the very start, when that differs. */
   start?: number;
+  /** Radius of the machine as it stands at progress p, for one that changes size through the
+   * story (a sail unfurling): the opening shots frame what is actually there. */
+  reach?(p: number): number;
   /** Called every frame. run: 0 still to 1 at full work; p: the story's progress. */
   update(time: number, dt: number, run: number, p: number): void;
   dispose?(): void;
@@ -133,6 +136,8 @@ export interface Kit {
   accent: THREE.Color;
   /** How fast the machine's main motion runs, from params.spin. */
   speed: number;
+  /** What the machine does beyond its base shape (params.act), or "" for the shape's own story. */
+  act: string;
   /** Toward the key light, once the stage has set it. */
   sun: THREE.Vector3;
   /** 1 close up, lower as the fleet grows: hundreds of glowing copies would bloom into a haze, so
@@ -253,6 +258,7 @@ export function makeKit(ctx: KindContext): Kit {
     detail,
     accent,
     speed: 0.15 + 1.85 * spin,
+    act: typeof ctx.params.act === "string" ? ctx.params.act : "",
     sun: new T.Vector3(0, 1, 0),
     fade: 1,
     rand: rng(7),
@@ -437,29 +443,65 @@ export function makeKit(ctx: KindContext): Kit {
   return kit;
 }
 
+/**
+ * A phase that advances at a rate which may change, such as a rotor's angle while the machine
+ * spins up. It moves only as time moves (so it holds still under reduced motion, where time is
+ * frozen), and a change of rate never makes it jump, as `time * rate` would when the reader
+ * scrubs the story while time is large.
+ */
+export function phase(): (time: number, rate: number) => number {
+  let last = Number.NaN;
+  let v = 0;
+  return (time, rate) => {
+    if (!Number.isNaN(last)) v += Math.max(0, time - last) * rate;
+    last = time;
+    return v;
+  };
+}
+
+export interface Assembler {
+  /** Place every part for assembly a (0 exploded, 1 home); time lets the loose parts drift. */
+  set(a: number, time: number): void;
+  /** Where one part of this order is on its way home at a: 0 or less not started, 1 or more
+   * landed (unclamped, so a light can rise and fall around the moment it lands). */
+  journey(order: number, a: number): number;
+}
+
 /** Moves every part between its exploded place (a = 0) and home (a = 1), one after another.
- * Call once the shape is built; the result takes a. */
-export function assembler(kit: Kit): (a: number) => void {
+ * Call once the shape is built. */
+export function assembler(kit: Kit): Assembler {
   const { T } = kit;
   const q = new T.Quaternion();
   const e = new T.Euler();
   const p = new T.Vector3();
   const mat = new T.Matrix4();
   const touched = new Set<THREE.InstancedMesh>();
+  // While a part is still loose it floats a little, each at its own phase, so the exploded view
+  // breathes rather than hanging frozen. The drift shrinks to nothing as the part lands.
+  const drift = (x: { from: THREE.Vector3 }, k: number, t: number, off: number) => {
+    const amp = off * (0.05 + 0.03 * x.from.length());
+    p.x += Math.sin(t * 0.53 + k * 2.1) * amp * 0.5;
+    p.y += Math.sin(t * 0.71 + k * 1.3) * amp;
+    p.z += Math.sin(t * 0.47 + k * 3.7) * amp * 0.5;
+    return Math.sin(t * 0.37 + k) * 0.06 * off;
+  };
   const all = [
-    ...kit.parts.map((x) => ({
+    ...kit.parts.map((x, k) => ({
       order: x.order,
-      go(off: number) {
-        x.obj.position.copy(x.rest).addScaledVector(x.from, off);
-        e.set(x.turn.x * off, x.turn.y * off, x.turn.z * off);
+      go(off: number, t: number) {
+        p.copy(x.rest).addScaledVector(x.from, off);
+        const w = drift(x, k, t, off);
+        x.obj.position.copy(p);
+        e.set(x.turn.x * off + w, x.turn.y * off + w, x.turn.z * off);
         x.obj.quaternion.copy(x.restQ).multiply(q.setFromEuler(e));
       },
     })),
-    ...kit.slots.map((x) => ({
+    ...kit.slots.map((x, k) => ({
       order: x.order,
-      go(off: number) {
+      go(off: number, t: number) {
         p.copy(x.pos).addScaledVector(x.from, off);
-        e.set(x.turn.x * off, x.turn.y * off, x.turn.z * off);
+        const w = drift(x, k + 17, t, off);
+        e.set(x.turn.x * off + w, x.turn.y * off + w, x.turn.z * off);
         q.setFromEuler(e).premultiply(x.quat);
         x.mesh.setMatrixAt(x.index, mat.compose(p, q, x.scale));
         touched.add(x.mesh);
@@ -470,15 +512,22 @@ export function assembler(kit: Kit): (a: number) => void {
   const lo = all.length ? (all[0] as (typeof all)[number]).order : 0;
   const hi = all.length ? (all[all.length - 1] as (typeof all)[number]).order : 1;
   const span = 0.4;
-  let last = -1;
-  return (a) => {
-    if (a === last) return;
-    last = a;
-    for (const x of all) {
-      const start = hi > lo ? ((x.order - lo) / (hi - lo)) * (1 - span) : 0;
-      x.go(1 - settle((a - start) / span));
-    }
-    for (const m of touched) m.instanceMatrix.needsUpdate = true;
-    touched.clear();
+  const journey = (order: number, a: number) => {
+    const start = hi > lo ? ((order - lo) / (hi - lo)) * (1 - span) : 0;
+    return (a - start) / span;
+  };
+  let lastA = -1;
+  let lastT = -1;
+  return {
+    journey,
+    set(a, time) {
+      // Once every part is home nothing moves, so the work is skipped.
+      if (a === lastA && (a >= 1 || time === lastT)) return;
+      lastA = a;
+      lastT = time;
+      for (const x of all) x.go(1 - settle(journey(x.order, a)), time);
+      for (const m of touched) m.instanceMatrix.needsUpdate = true;
+      touched.clear();
+    },
   };
 }

@@ -9,7 +9,14 @@ import type * as THREE from "three";
 import type { KindContext, View } from "../../types.ts";
 import { rng } from "../particles.ts";
 import { makeGlows, makeLinks } from "./glow.ts";
-import { canvasTexture, growMaterial, makeClock, makeCrowd, type Part } from "./grow.ts";
+import {
+  canvasTexture,
+  type GrowClock,
+  growMaterial,
+  makeClock,
+  makeCrowd,
+  type Part,
+} from "./grow.ts";
 import { clamp01, crowd, logMix, mix, orbitView, ramp, type V3, viewDistance } from "./kit.ts";
 import { makeOrbitBackdrop } from "./orbit.ts";
 import { lightFromSky, makeGroundSky, SKIES } from "./sky.ts";
@@ -36,9 +43,9 @@ type Builder = (ctx: KindContext, o: ComputeOptions) => ComputeWorld;
 
 /**
  * The build clock in units: just under one at the start (the first unit finished, its lights on,
- * the next not begun), all of them lit at the end.
+ * the next not begun), all of them lit at the end (the last unit's lights are full by 1.24 n).
  */
-const standing = (n: number) => (p: number) => 0.95 * Math.exp(p * Math.log(n * 1.25));
+const standing = (n: number) => (p: number) => 0.95 * Math.exp(p * Math.log(n * 1.35));
 
 /** Unit i's build window on the clock: the first one quick, so it stands lit at the start. */
 const win = (i: number, n: number, k: number) => [i / n, i ? (k * i + 1) / n : 0.5 / n];
@@ -132,10 +139,13 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     for (let j = -side; j <= side; j++) cand.push({ i, j, d: Math.hypot(i * GX, j * GZ * 0.8) });
   cand.sort((a, b) => a.d - b.d);
   const hallAt = cand.slice(0, hallCount).map((c) => [c.i * GX, c.j * GZ] as [number, number]);
+  // Each hall fills a row at a time from the middle out, rows nearest the centre first (4, 5, 3,
+  // 6...), so the first racks stand in one line rather than hopping across the aisle.
   const slots: { c: number; r: number; k: number }[] = [];
-  for (let r = 0; r < ROWS; r++)
-    for (let c = 0; c < PER_ROW; c++)
-      slots.push({ c, r, k: Math.abs(r - 4.5) * 30 + Math.abs(c - 5.5) });
+  for (let r = 0; r < ROWS; r++) {
+    const rank = r >= 5 ? (r - 5) * 2 + 1 : (4 - r) * 2;
+    for (let c = 0; c < PER_ROW; c++) slots.push({ c, r, k: rank * 30 + Math.abs(c - 5.5) });
+  }
   slots.sort((a, b) => a.k - b.k);
   const spots: { x: number; z: number; yaw: number; key: number; h: number; r: number }[] = [];
   for (let h = 0; h < hallCount; h++) {
@@ -261,7 +271,10 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       look: "frame",
     },
   ];
-  const hallsCrowd = makeCrowd(ctx, hallParts, looks.looks, hallMats, hallGrow, hallSeed);
+  // The halls print to their full height, so the roof frame rises with the walls rather than
+  // appearing once the walls are done.
+  const hallLooks = makeLooks(ctx, clock, { grow: "print", height: 4.8 });
+  const hallsCrowd = makeCrowd(ctx, hallParts, hallLooks.looks, hallMats, hallGrow, hallSeed);
   scene.add(hallsCrowd.group);
   // Dry coolers beside each hall: their fins glow with the heat the racks shed.
   const heat = growMaterial(ctx, clock, {
@@ -275,18 +288,40 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   });
   const nc = coolGrow.length / 2;
   const coolSeed = new Float32Array(nc).map(() => r());
+  // Two fans on each cooler's deck, turning in their shrouds about once a second.
+  const FAN_Z = 0.65;
+  const fanLook = (z: number) =>
+    growMaterial(ctx, clock, {
+      grow: "print",
+      height: 2,
+      colour: "#3a3f48",
+      roughness: 0.5,
+      metalness: 0.5,
+      spin: { pivot: [0, 1.52, z], axis: "y", speed: 6 },
+    });
+  const fanA = fanLook(-FAN_Z);
+  const fanB = fanLook(FAN_Z);
+  const blades = (z: number) =>
+    s.merge([0, 1, 2].map((k) => s.box(1.08, 0.03, 0.16, 0, 1.52, z, 0.25, (k * Math.PI) / 3)));
   const coolParts: Part[] = [
     { geo: s.box(2.6, 1.4, 2.6, 0, 0.7, 0), look: "frame" },
     { geo: s.box(2.64, 0.35, 2.64, 0, 1.0, 0), look: "heat" },
     {
-      geo: s.merge([s.cyl(0.8, 0.8, 0.2, 0, 1.5, -0.6), s.cyl(0.8, 0.8, 0.2, 0, 1.5, 0.65)]),
+      geo: s.merge([
+        s.cyl(0.6, 0.6, 0.24, 0, 1.52, -FAN_Z, 18, true),
+        s.cyl(0.6, 0.6, 0.24, 0, 1.52, FAN_Z, 18, true),
+        s.cyl(0.08, 0.08, 0.16, 0, 1.5, -FAN_Z, 8),
+        s.cyl(0.08, 0.08, 0.16, 0, 1.5, FAN_Z, 8),
+      ]),
       look: "dark",
     },
+    { geo: blades(-FAN_Z), look: "fanA" },
+    { geo: blades(FAN_Z), look: "fanB" },
   ];
   const coolers = makeCrowd(
     ctx,
     coolParts,
-    { ...looks.looks, heat },
+    { ...looks.looks, heat, fanA, fanB },
     new Float32Array(coolMats),
     new Float32Array(coolGrow),
     coolSeed,
@@ -404,7 +439,7 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       cableLines.uniforms.uClock.value = count(p) / n;
       cableLines.update(time);
       leds.offset.y = time * 0.05;
-      sky.update(ctx.camera);
+      sky.update(ctx.camera, time);
       light.update(viewDistance(ctx.camera));
       ground.update(time, ctx.camera);
       rackGlow.update(px);
@@ -419,13 +454,14 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
         hallsCrowd,
         coolers,
         looks,
+        hallLooks,
         rackGlow,
         coolGlow,
         cableLines,
       ])
         x.dispose();
       for (const part of [...rackParts, ...hallParts, ...coolParts]) part.geo.dispose();
-      for (const mat of [rackLooks.body, rackLooks.leds, heat]) mat.dispose();
+      for (const mat of [rackLooks.body, rackLooks.leds, heat, fanA, fanB]) mat.dispose();
       leds.dispose();
     },
   };
@@ -472,16 +508,14 @@ function orbitModules(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   const m = new T.Matrix4();
   const q = new T.Quaternion();
   const v = new T.Vector3();
+  const up = new T.Vector3(0, 1, 0);
+  const one = new T.Vector3(1, 1, 1);
   const r = rng(13);
   for (let i = 0; i < n; i++) {
     const x = xz[i * 2] as number;
     const z = xz[i * 2 + 1] as number;
     const y = (r() - 0.5) * STEP * 0.3;
-    m.compose(
-      v.set(x, y, z),
-      q.setFromAxisAngle(new T.Vector3(0, 1, 0), (r() - 0.5) * 0.08),
-      new T.Vector3(1, 1, 1),
-    );
+    m.compose(v.set(x, y, z), q.setFromAxisAngle(up, (r() - 0.5) * 0.08), one);
     m.toArray(mats, i * 16);
     grow.set(win(i, n, 0.12), i * 2);
     seed[i] = r();
@@ -597,6 +631,8 @@ const WAFER_VERT = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 attribute float aSeed;
+attribute vec2 aGrow;
+uniform float uBuilt;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vW;
@@ -608,7 +644,10 @@ void main() {
 #ifdef USE_INSTANCING
   m = modelMatrix * instanceMatrix;
 #endif
-  vec4 w = m * vec4(position, 1.0);
+  // A wafer is loaded as its chamber is finished: it opens out from its centre.
+  vec3 pos = position;
+  pos.xz *= smoothstep(aGrow.x + aGrow.y * 0.55, aGrow.x + aGrow.y * 1.05 + 1e-5, uBuilt);
+  vec4 w = m * vec4(pos, 1.0);
   vW = w.xyz;
   vN = normalize(mat3(m) * normal);
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -646,7 +685,7 @@ void main() {
   // Patterned dies shimmer like thin films; unwritten silicon is a grey mirror.
   vec3 film = 0.5 + 0.5 * cos(6.2832 * (nv * 1.6 + h21(die) * 0.3 + vec3(0.0, 0.33, 0.67)));
   float traces = step(0.5, fract(f.x * 9.0 + step(0.5, h21(die + 3.0)) * f.y * 9.0)) * 0.5 + 0.5;
-  vec3 silicon = vec3(0.55, 0.57, 0.6) * (0.25 + 0.75 * pow(1.0 - nv, 3.0)) + vec3(0.06);
+  vec3 silicon = vec3(0.55, 0.57, 0.6) * (0.25 + 0.75 * pow(max(1.0 - nv, 0.0), 3.0)) + vec3(0.06);
   vec3 c = mix(silicon, film * traces * 0.9 + 0.05, done * inDie);
   float lit = max(dot(N, normalize(uSunDir)), 0.0) * 0.6 + 0.4;
   c *= lit;
@@ -656,9 +695,10 @@ void main() {
   #include <logdepthbuf_fragment>
 }`;
 
-function waferMaterial(ctx: KindContext, sunDir: THREE.Vector3) {
+function waferMaterial(ctx: KindContext, sunDir: THREE.Vector3, clock: GrowClock) {
   const T = ctx.three;
   const uniforms = {
+    uBuilt: clock.uBuilt,
     uWrite: { value: 0 },
     uTime: { value: 0 },
     uCam: { value: new T.Vector3() },
@@ -689,7 +729,13 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   const sky = makeGroundSky(ctx, preset);
   scene.add(sky.mesh);
   const light = lightFromSky(ctx, sky);
-  const ground = makeTerrain(ctx, "floor", sky, 30);
+  // The floor's pool of light just covers the line of chambers.
+  const ground = makeTerrain(
+    ctx,
+    "floor",
+    sky,
+    Math.hypot(((Math.min(n, PER) - 1) / 2) * SX, ((Math.ceil(n / PER) - 1) / 2) * SZ) + 2.5,
+  );
   scene.add(ground.mesh);
   const mats = new Float32Array(n * 16);
   const grow = new Float32Array(n * 2);
@@ -702,14 +748,14 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     const row = Math.floor(i / PER);
     const col = i % PER;
     const x = (col - (Math.min(n, PER) - 1) / 2) * SX;
-    const z = (row - (rowsN - 1) / 2) * SZ * (row % 2 ? 1 : 1);
+    const z = (row - (rowsN - 1) / 2) * SZ;
     m.makeTranslation(x, 0, z);
     m.toArray(mats, i * 16);
     grow.set(win(i, n, 0.15), i * 2);
     seed[i] = r();
     at.set([x, 0.9, z], i * 3);
   }
-  const looks = makeLooks(ctx, clock, { grow: "print", height: 2.2 });
+  const looks = makeLooks(ctx, clock, { grow: "print", height: 2.35 });
   const glass = growMaterial(ctx, clock, {
     grow: "print",
     height: 2.2,
@@ -749,8 +795,9 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   waferGeo.rotateX(-Math.PI / 2);
   waferGeo.translate(0, 0.9, 0);
   waferGeo.setAttribute("aSeed", new T.InstancedBufferAttribute(seed, 1));
+  waferGeo.setAttribute("aGrow", new T.InstancedBufferAttribute(grow, 2));
   const sunDir = new T.Vector3(0.3, 1, 0.2).normalize();
-  const wm = waferMaterial(ctx, sunDir);
+  const wm = waferMaterial(ctx, sunDir, clock);
   const wafers = new T.InstancedMesh(waferGeo, wm.mat, n);
   (wafers.instanceMatrix.array as Float32Array).set(mats);
   wafers.frustumCulled = false;
@@ -816,7 +863,8 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     pose(p) {
       const k = Math.min(n, count(p));
       const c = frame(k);
-      const R = Math.max(0.22, c.radius * 1.5 + 0.2 * ramp(p, 0, 0.3) + (k > 1 ? 0.6 : 0));
+      // Wider as the second chamber goes up, so the line shows beside the first.
+      const R = Math.max(0.22, c.radius * 1.5 + 0.2 * ramp(p, 0, 0.3) + 0.6 * ramp(k, 1, 2));
       const d = logMix(0.62, Math.max(0.62, R * 2.6), ramp(p, 0, 1) ** 0.6);
       const view = orbitView(
         [c.centre[0], 0.9, c.centre[2]],
@@ -836,7 +884,7 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       ctx.camera.getWorldPosition(wm.uniforms.uCam.value);
       beamLines.uniforms.uClock.value = count(p) / n;
       beamLines.update(time);
-      sky.update(ctx.camera);
+      sky.update(ctx.camera, time);
       light.update(viewDistance(ctx.camera));
       ground.update(time, ctx.camera);
       spots.update(px);
@@ -916,9 +964,9 @@ function orbitWafer(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   scene.add(rigs.group);
   const waferGeo = new T.CircleGeometry(0.15, 48);
   waferGeo.rotateX(-Math.PI / 2);
-  waferGeo.translate(0, 0.0, 0);
   waferGeo.setAttribute("aSeed", new T.InstancedBufferAttribute(seed, 1));
-  const wm = waferMaterial(ctx, new T.Vector3(0, 1, 0));
+  waferGeo.setAttribute("aGrow", new T.InstancedBufferAttribute(grow, 2));
+  const wm = waferMaterial(ctx, new T.Vector3(0, 1, 0), clock);
   const wafers = new T.InstancedMesh(waferGeo, wm.mat, n);
   wafers.frustumCulled = false;
   scene.add(wafers);
@@ -1077,6 +1125,7 @@ const swarm: Builder = (ctx, o) => {
   ];
   // Every leaf turns its face (local +y) to the Sun.
   const face = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), sunDir);
+  const unitScale = new T.Vector3(1, 1, 1);
   const mats = new Float32Array(n * 16);
   const grow = new Float32Array(n * 2);
   const seed = new Float32Array(n);
@@ -1086,7 +1135,7 @@ const swarm: Builder = (ctx, o) => {
   const r = rng(29);
   for (let i = 0; i < n; i++) {
     v.set(xz[i * 2] as number, (r() - 0.5) * 3, xz[i * 2 + 1] as number);
-    m.compose(v, face, new T.Vector3(1, 1, 1));
+    m.compose(v, face, unitScale);
     m.toArray(mats, i * 16);
     grow.set(win(i, n, 0.12), i * 2);
     seed[i] = r();
@@ -1206,7 +1255,14 @@ const quantum: Builder = (ctx, o) => {
   const sky = makeGroundSky(ctx, preset);
   scene.add(sky.mesh);
   const light = lightFromSky(ctx, sky);
-  const ground = makeTerrain(ctx, "floor", sky, 40);
+  const PER = 4;
+  const SP = 2.6;
+  const ground = makeTerrain(
+    ctx,
+    "floor",
+    sky,
+    Math.hypot(((Math.min(n, PER) - 1) / 2) * SP, ((Math.ceil(n / PER) - 1) / 2) * SP) + 3,
+  );
   scene.add(ground.mesh);
   const looks = makeLooks(ctx, clock, { grow: "print", height: 2.6 });
   // Plates from room temperature at the top to the mixing chamber at the bottom.
@@ -1264,8 +1320,6 @@ const quantum: Builder = (ctx, o) => {
     },
     { geo: s.decal(1.4, 1.4), look: "shadow" },
   ];
-  const PER = 4;
-  const SP = 2.6;
   const mats = new Float32Array(n * 16);
   const grow = new Float32Array(n * 2);
   const seed = new Float32Array(n);
@@ -1377,7 +1431,7 @@ const quantum: Builder = (ctx, o) => {
       clock.uTime.value = time;
       pulses.uniforms.uClock.value = count(p) / n;
       pulses.update(time);
-      sky.update(ctx.camera);
+      sky.update(ctx.camera, time);
       light.update(viewDistance(ctx.camera));
       ground.update(time, ctx.camera);
       qubits.update(px);
@@ -1406,15 +1460,20 @@ const optical: Builder = (ctx, o) => {
   const sky = makeGroundSky(ctx, preset);
   scene.add(sky.mesh);
   const light = lightFromSky(ctx, sky);
-  const ground = makeTerrain(ctx, "floor", sky, 20);
+  const PER = 8;
+  const SP = 1.5;
+  const ground = makeTerrain(
+    ctx,
+    "floor",
+    sky,
+    Math.hypot(((Math.min(n, PER) - 1) / 2) * SP, ((Math.ceil(n / PER) - 1) / 2) * SP) + 1.8,
+  );
   scene.add(ground.mesh);
   const looks = makeLooks(ctx, clock, { grow: "pop" });
   const parts: Part[] = [
     { geo: s.box(1, 0.04, 1, 0, 0.12, 0), look: "die" },
     { geo: s.box(1.2, 0.1, 1.2, 0, 0.05, 0), look: "frame" },
   ];
-  const PER = 8;
-  const SP = 1.5;
   const mats = new Float32Array(n * 16);
   const grow = new Float32Array(n * 2);
   const seed = new Float32Array(n);
@@ -1561,7 +1620,7 @@ const optical: Builder = (ctx, o) => {
       clock.uTime.value = time;
       links.uniforms.uClock.value = count(p) / n;
       links.update(time);
-      sky.update(ctx.camera);
+      sky.update(ctx.camera, time);
       light.update(viewDistance(ctx.camera));
       ground.update(time, ctx.camera);
       heat.update(px);

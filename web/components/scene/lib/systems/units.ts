@@ -90,12 +90,20 @@ export function shapes(T: T3) {
 
 /**
  * The looks every unit draws from. Glow looks switch on once a copy is built; the build glow
- * (the accent) shows on every look while a copy is going up.
+ * (the accent) shows on every look while a copy is going up. wind turns rotor blades on its own
+ * clock instead of the scene's time; fill adds a gauge look, a sight glass whose level rises on
+ * its clock.
  */
 export function makeLooks(
   ctx: KindContext,
   clock: GrowClock,
-  opts: { bob?: number; grow?: "rise" | "pop" | "print"; height?: number } = {},
+  opts: {
+    bob?: number;
+    grow?: "rise" | "pop" | "print";
+    height?: number;
+    wind?: { value: number };
+    fill?: { clock: { value: number }; lo: number; hi: number };
+  } = {},
 ) {
   const grow = opts.grow ?? "rise";
   const bob = opts.bob;
@@ -198,7 +206,7 @@ export function makeLooks(
       ...base,
       colour: "#e4e2dc",
       roughness: 0.45,
-      spin: { pivot: [0, 91.5, 5.6], axis: "z", speed: 1.1 },
+      spin: { pivot: [0, 91.5, 5.6], axis: "z", speed: 1.1, clock: opts.wind },
     }),
     fan: growMaterial(ctx, clock, {
       ...base,
@@ -218,6 +226,19 @@ export function makeLooks(
       buildGlow: 0,
     }),
   };
+  if (opts.fill) {
+    looks.gauge = growMaterial(ctx, clock, {
+      ...base,
+      colour: "#14171c",
+      roughness: 0.2,
+      metalness: 0.3,
+      emissive: "#ffd9a0",
+      emissiveIntensity: 2.4,
+      lights: true,
+      flicker: 0,
+      fill: opts.fill,
+    });
+  }
   const shade = looks.shadow as THREE.MeshStandardMaterial;
   shade.alphaMap = glowTexture(ctx);
   shade.polygonOffset = true;
@@ -475,7 +496,14 @@ export function fieldUnit(ctx: KindContext, name: UnitName, accent: string): Uni
             "white",
           ),
           P(s.merge(bands), "glow"),
-          P(s.cyl(4.2, 4.2, 0.3, 0, 47.2, 0, 14), "fan"),
+          // The fan on top: six pitched blades, so its turning shows (a plain disc would not).
+          P(
+            s.merge([
+              s.cyl(0.7, 0.7, 0.5, 0, 47.2, 0, 10),
+              ...[0, 1, 2].map((k) => s.box(8.2, 0.12, 0.9, 0, 47.3, 0, 0.3, (k * Math.PI) / 3)),
+            ]),
+            "fan",
+          ),
           P(s.decal(16, 16), "shadow"),
         ],
         size: [11, 11, 47],

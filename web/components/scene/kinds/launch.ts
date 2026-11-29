@@ -8,7 +8,12 @@
  *   iron belt racing round an elevated track, vehicles riding it to orbit) or sail (a station
  *   beaming light at sails, pushing them out toward another world);
  * - world: earth, moon, mercury or asteroid (a lumpy rock, its comet target far out for rockets);
- * - cadence: how often they launch: more pads, packets, climbers, tethers or sails, faster.
+ * - cadence: how often they launch: more pads, packets, climbers, tethers or sails, faster;
+ * - beam (rockets): each rocket climbs on a microwave beam from a field of antennas beside its
+ *   pads, run off a solar farm at noon, and more beam sites near the equator join as it grows;
+ * - target (rockets): interceptors climbing to an incoming body far out, its predicted track
+ *   walked off the Earth a step with each hit, a transponder on it ranging each push home;
+ * - land (rockets): each booster flies back after staging and lands on its pad.
  *
  * Units are the world's radius. Structures are drawn far larger than life so they read.
  */
@@ -19,6 +24,7 @@ import {
   addSunlight,
   choice,
   farAway,
+  flag,
   ll,
   makeBackdrop,
   pixelScale,
@@ -34,8 +40,10 @@ const METHODS: readonly Method[] = ["rocket", "mass-driver", "tether", "elevator
 const WORLDS: readonly WorldName[] = ["earth", "moon", "mercury", "asteroid"];
 
 /** Where each method launches from, on each world: longitude, latitude. */
-function siteFor(method: Method, world: WorldName): [number, number] {
+function siteFor(method: Method, world: WorldName, beam: boolean): [number, number] {
   if (world === "earth") {
+    // A beam site wants the equator and a sunny desert for its solar farm: northern Kenya.
+    if (method === "rocket" && beam) return [37.5, 2.5];
     if (method === "rocket") return [-80.6, 28.5];
     if (method === "mass-driver") return [-69, -23];
     if (method === "elevator") return [-82, 0];
@@ -54,8 +62,11 @@ const launch: Kind = (ctx) => {
   const method = choice(ctx, "method", METHODS, "rocket");
   const world = choice(ctx, "world", WORLDS, method === "mass-driver" ? "moon" : "earth");
   const cadence = share(ctx, "cadence", 0.5);
+  const beam = method === "rocket" && flag(ctx, "beam", false);
+  const target = method === "rocket" && flag(ctx, "target", false);
+  const land = method === "rocket" && flag(ctx, "land", false);
   const bag = new Bag();
-  const [lon, lat] = siteFor(method, world);
+  const [lon, lat] = siteFor(method, world, beam);
 
   // The world's frame: Earth turns slowly about its tilted axis; the others hold still.
   const TILT = world === "earth" ? (23.44 * Math.PI) / 180 : 0;
@@ -72,9 +83,17 @@ const launch: Kind = (ctx) => {
   const siteWorld = n.clone().applyAxisAngle(new T.Vector3(0, 0, 1), TILT);
   const flat = new T.Vector3(siteWorld.x, 0, siteWorld.z).normalize();
   // Rockets fly at sunset, the city lights coming on; the rest work in late afternoon light so the
-  // ground under them reads.
-  const sunAngle =
-    world === "earth" ? (method === "rocket" ? 90 : 70) : world === "asteroid" ? 55 : 72;
+  // ground under them reads. A beam launcher flies near noon, when its solar farm has power to
+  // spare.
+  const sunAngle = beam
+    ? 32
+    : world === "earth"
+      ? method === "rocket"
+        ? 90
+        : 70
+      : world === "asteroid"
+        ? 55
+        : 72;
   const sunDir = flat
     .applyAxisAngle(new T.Vector3(0, 1, 0), (sunAngle * Math.PI) / 180)
     .add(new T.Vector3(0, siteWorld.y * Math.cos((sunAngle * Math.PI) / 180), 0))
@@ -85,7 +104,7 @@ const launch: Kind = (ctx) => {
 
   let earth: ReturnType<typeof makeEarth> | undefined;
   let rock: World | undefined;
-  const extras: (() => void)[] = [];
+  const extras: ((time: number) => void)[] = [];
   const disposers: (() => void)[] = [];
   if (world === "earth") {
     earth = makeEarth(ctx, { sun: sunFar });
@@ -106,9 +125,9 @@ const launch: Kind = (ctx) => {
       const sun = makeSun(ctx, 285);
       scene.add(sun.group);
       const place = farAway(ctx, sun.group, sunDir, 23730);
-      extras.push(() => {
+      extras.push((time) => {
         place();
-        sun.update(0, camera);
+        sun.update(time, camera);
       });
       disposers.push(sun.dispose);
     }
@@ -116,9 +135,10 @@ const launch: Kind = (ctx) => {
       const home = makeEarth(ctx, { sun: sunFar });
       scene.add(home.group);
       const place = farAway(ctx, home.group, new T.Vector3(1, 0.05, 0), 221, 3.67);
-      extras.push(() => {
+      // The Earth hangs in the Moon's sky, turning.
+      extras.push((time) => {
         place();
-        home.update(0, camera);
+        home.update(time * 0.3, camera);
       });
       disposers.push(home.dispose);
     }
@@ -127,12 +147,32 @@ const launch: Kind = (ctx) => {
   const s = shapes(ctx, bag);
   const m = materials(ctx, bag);
   m.setHeat(0.3);
-  const env: LaunchEnv = { ctx, s, m, bag, root, n, e, north, cadence, world, sun: sunDir.clone() };
+  const env: LaunchEnv = {
+    ctx,
+    s,
+    m,
+    bag,
+    root,
+    n,
+    e,
+    north,
+    cadence,
+    world,
+    sun: sunDir.clone(),
+    beam,
+    target,
+    land,
+  };
   const rig = LAUNCHERS[method](env);
 
-  // The camera rides with the turning world.
+  // The camera rides with the turning world, and with the subject if it travels.
   const rootQ = new T.Quaternion();
+  const ride = rig.ride;
   const pose = shotPath(T, rig.shots, (pos, target) => {
+    if (ride) {
+      pos.applyQuaternion(ride);
+      target.applyQuaternion(ride);
+    }
     pos.applyQuaternion(rootQ);
     target.applyQuaternion(rootQ);
   });
@@ -151,7 +191,7 @@ const launch: Kind = (ctx) => {
       root.getWorldQuaternion(rootQ);
       rock?.update(time, camera);
       if (rock) rock.uniforms.uBump.value = Math.max(0, 1 - camera.position.length() / 2.6);
-      for (const f of extras) f();
+      for (const f of extras) f(time);
       rig.update(time, p, pixelScale(ctx, size));
     },
     dispose() {

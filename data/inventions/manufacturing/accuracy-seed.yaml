@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: machine
   focus: A rough cast lathe, a laser beam tracing its errors, and the polished shaft it turns.
-  params: { shape: motor, spin: 0.8 }
+  params: { shape: motor, spin: 0.8, act: lathe }

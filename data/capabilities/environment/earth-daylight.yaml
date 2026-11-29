@@ -45,4 +45,4 @@ inventions: [daylight-lane]
 scene:
   kind: swarm
   focus: The swarm around the Sun with one clear lane through it, keeping pace with the Earth.
-  params: { built: 0.9, radiusAu: 0.6 }
+  params: { built: 0.9, radiusAu: 0.6, lane: true }

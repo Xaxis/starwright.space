@@ -117,7 +117,7 @@ export default function battery(kit: Kit): Model {
       const rod = kit.group(root, [0, y, z]);
       kit.mesh(rodGeo, m.steel, rod);
       for (const s of [-1, 1]) kit.mesh(nutGeo, m.steel, rod, [s * (-plateX + 0.13), 0, 0]);
-      kit.part(rod, [3.2, 0, 0], [0, 0, 0], 6.5);
+      kit.part(rod, [2.4, 0, 0], [0, 0, 0], 6.5);
     }
   }
 

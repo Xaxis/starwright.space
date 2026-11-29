@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: machine
   focus: A laser drawing circuits on a sheet of glass inside a vacuum chamber.
-  params: { shape: chip, spin: 0.1 }
+  params: { shape: chip, spin: 0.1, act: glass }

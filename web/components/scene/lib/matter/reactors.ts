@@ -8,7 +8,17 @@
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
 import { FRAG_HEAD, FRAG_TAIL, NOISE, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
-import { annulus, type Bin, glowPoints, LIGHT, lin, solid, surface } from "./common.ts";
+import {
+  annulus,
+  type Bin,
+  glowPoints,
+  LIGHT,
+  lin,
+  type Points,
+  ramp,
+  solid,
+  surface,
+} from "./common.ts";
 
 export type ReactorType =
   | "tokamak"
@@ -263,7 +273,7 @@ function tokamak(ctx: KindContext, bin: Bin, glow: number): Machine {
     uniforms: { uHeat: heat },
     decl: "uniform float uHeat;",
     body: /* glsl */ `
-      float rho = 0.15 + 0.85 * sqrt(aSeed.x);
+      float rho = 0.15 + 0.85 * sqrt(max(aSeed.x, 0.0));
       float q = 1.0 + 2.6 * rho * rho;
       float ph = aSeed.y * 6.2832 + uTime * (0.5 + 0.5 * aSeed.z);
       float th = aSeed.w * 6.2832 + ph / q;
@@ -380,7 +390,7 @@ function stellarator(ctx: KindContext, bin: Bin, glow: number): Machine {
         return vec3(R * cos(ph), -0.12 * sin(${N}.0 * ph) + wr, R * sin(ph));
       }`,
     body: /* glsl */ `
-      float rho = 0.15 + 0.85 * sqrt(aSeed.x);
+      float rho = 0.15 + 0.85 * sqrt(max(aSeed.x, 0.0));
       float ph = aSeed.y * 6.2832 + uTime * (0.4 + 0.4 * aSeed.z);
       float th = aSeed.w * 6.2832 + ph * 0.9;
       pos = surf(${A.toFixed(2)} * rho, th, ph);
@@ -741,8 +751,10 @@ function fission(ctx: KindContext, bin: Bin, glow: number): Machine {
         vertexShader: `${VERT_HEAD}\nvarying vec3 vW; varying vec3 vN;\nvoid main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; ${VERT_TAIL} }`,
         fragmentShader: /* glsl */ `
           ${FRAG_HEAD}
+          ${NOISE}
           uniform float uHeat;
           uniform float uGlow;
+          uniform float uTime;
           uniform vec3 cBlue;
           varying vec3 vW;
           varying vec3 vN;
@@ -751,7 +763,9 @@ function fission(ctx: KindContext, bin: Bin, glow: number): Machine {
             float a = atan(vW.z, vW.x);
             if (a > ${WEDGE[0].toFixed(2)} && a < ${WEDGE[1].toFixed(2)}) discard;
             float fall = exp(-max(vW.y - 0.6, 0.0) * 1.3) * smoothstep(-0.9, -0.3, vW.y);
-            gl_FragColor = vec4(cBlue * (0.04 + 0.5 * uHeat * uGlow * fall) * (0.4 + 0.6 * mu), 1.0);
+            // The pool's surface ripples throw slow, shifting light down through the water.
+            float ripple = 0.75 + 0.5 * vnoise(vec3(vW.xz * 3.0, vW.y * 1.5 - uTime * 0.35));
+            gl_FragColor = vec4(cBlue * (0.04 + 0.5 * uHeat * uGlow * fall) * ripple * (0.4 + 0.6 * mu), 1.0);
             ${FRAG_TAIL}
           }`,
         uniforms: waterU,
@@ -778,7 +792,7 @@ function fission(ctx: KindContext, bin: Bin, glow: number): Machine {
     uniforms: { uHeat: heat, uGlow: { value: 0.5 + glow } },
     decl: "uniform float uHeat; uniform float uGlow;",
     body: /* glsl */ `
-      float r = sqrt(aSeed.x) * 1.0;
+      float r = sqrt(max(aSeed.x, 0.0)) * 1.0;
       float a = aSeed.y * 6.2832;
       float y = -0.55 + aSeed.z * 1.4 + fract(uTime * 0.2 + aSeed.w) * 0.3;
       pos = vec3(cos(a) * r, y, sin(a) * r);
@@ -798,7 +812,7 @@ function fission(ctx: KindContext, bin: Bin, glow: number): Machine {
       waterU.uTime.value = time;
       column.on.value = h * (0.3 + 0.5 * glow);
       rodPos.forEach(([x, z], i) => {
-        rods.setMatrixAt(i, rm.makeTranslation(x, 0.05 + 1.35 * Math.min(1, h * 1.4), z));
+        rods.setMatrixAt(i, rm.makeTranslation(x, 0.05 + 1.35 * ramp(h, 0, 0.75), z));
       });
       rods.instanceMatrix.needsUpdate = true;
       sparks.update(time, p, pixels);
@@ -945,15 +959,16 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
       heat.value = h;
       rockU.uTime.value = time;
       // The drill goes down first, then water starts to run.
-      const depth = Math.min(1, p / 0.16);
+      const depth = ramp(p, 0, 0.16);
       const y = 0.05 + (bottom - 0.05) * depth;
       for (const w of wells) {
         w.scale.y = Math.max(0.01, -y + 0.05);
         w.position.y = (y + 0.05) / 2;
       }
       for (const b of bits) b.position.y = y;
-      bitMat.on.value = depth < 1 ? 1.2 : 0.4;
-      flowU.uFlow.value = Math.min(1, Math.max(0, (p - 0.12) / 0.12));
+      const cutting = 1 - ramp(p, 0.13, 0.2);
+      bitMat.on.value = 0.4 + cutting * (0.8 + 0.25 * Math.sin(time * 23) * Math.sin(time * 7.3));
+      flowU.uFlow.value = ramp(p, 0.12, 0.24);
       fluid.update(time, p, pixels);
       steam.update(time, p, pixels);
     },
@@ -962,40 +977,231 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
 
 // --- Thermal --------------------------------------------------------------------------------------------
 
-function thermal(ctx: KindContext, bin: Bin, glow: number): Machine {
+/** What holds the thermal type's heat: a salt bath with electrodes, a crucible fed by a mirror field
+ * under a dome where its vapours condense, or a kiln of fused rock buried under soil and heated by a
+ * single mirror. */
+export type Vessel = "bath" | "crucible" | "kiln";
+
+export interface MachineOptions {
+  vessel: Vessel;
+  /** Unit vector toward the Sun, for mirrors to aim by. */
+  sun: [number, number, number];
+  /** How much daylight falls on the site, 0 to 1, shared with the plant (a lunar night dims it). */
+  day: { value: number };
+}
+
+/** Mirrors on posts, each turned to send sunlight to the target, and the faint beams they throw. */
+function mirrors(
+  ctx: KindContext,
+  bin: Bin,
+  spots: { at: [number, number, number]; size: number }[],
+  target: [number, number, number],
+  sun: [number, number, number],
+  floor: number,
+  day: { value: number },
+) {
+  const T = ctx.three;
+  const g = new T.Group();
+  const n = spots.length;
+  const glass = bin.add(new T.BoxGeometry(1, 0.03, 0.7));
+  const post = bin.add(new T.CylinderGeometry(0.025, 0.035, 1, 6));
+  post.translate(0, 0.5, 0);
+  const beam = bin.add(new T.CylinderGeometry(1, 1, 1, 8, 1, true));
+  beam.translate(0, 0.5, 0);
+  const faces = bin.add(
+    new T.InstancedMesh(
+      glass,
+      solid(ctx, bin, { colour: "#b7c4d8", rim: "#7f93b8", gloss: 1.5, day }),
+      n,
+    ),
+  );
+  const posts = bin.add(
+    new T.InstancedMesh(
+      post,
+      solid(ctx, bin, { colour: "#6d7380", rim: "#2a3040", gloss: 0.4, day }),
+      n,
+    ),
+  );
+  const beamU = { uOn: { value: 0 }, cColour: { value: lin(ctx, "#fff1d6") } };
+  const beams = bin.add(
+    new T.InstancedMesh(
+      beam,
+      bin.add(
+        new T.ShaderMaterial({
+          vertexShader: `${VERT_HEAD}\nvarying float vY;\nvoid main(){ vY = position.y; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); ${VERT_TAIL} }`,
+          // Concentrated sunlight brightening toward the focus. Light crossing a vacuum lights
+          // nothing on its way, so the beams are kept faint: a guide to the eye, not a glow.
+          fragmentShader: `${FRAG_HEAD}\nuniform float uOn; uniform vec3 cColour; varying float vY;\nvoid main(){ gl_FragColor = vec4(cColour * uOn * (0.04 + 0.22 * vY * vY), 1.0); ${FRAG_TAIL} }`,
+          uniforms: beamU,
+          transparent: true,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+        }),
+      ),
+      n,
+    ),
+  );
+  const o = new T.Object3D();
+  const S = new T.Vector3(...sun).normalize();
+  const to = new T.Vector3();
+  const nrm = new T.Vector3();
+  spots.forEach((s, i) => {
+    const p = new T.Vector3(...s.at);
+    // A heliostat's face bisects the way to the Sun and the way to its target.
+    to.set(...target)
+      .sub(p)
+      .normalize();
+    nrm.copy(S).add(to).normalize();
+    o.position.copy(p);
+    o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), nrm);
+    o.scale.setScalar(s.size);
+    o.updateMatrix();
+    faces.setMatrixAt(i, o.matrix);
+    o.quaternion.identity();
+    o.position.set(p.x, floor, p.z);
+    o.scale.set(s.size, Math.max(0.01, p.y - floor), s.size);
+    o.updateMatrix();
+    posts.setMatrixAt(i, o.matrix);
+    const len = p.distanceTo(new T.Vector3(...target));
+    o.position.copy(p);
+    o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), to);
+    o.scale.set(0.04 * s.size, len, 0.04 * s.size);
+    o.updateMatrix();
+    beams.setMatrixAt(i, o.matrix);
+  });
+  beams.frustumCulled = false;
+  g.add(faces, posts, beams);
+  return { group: g, on: beamU.uOn };
+}
+
+/**
+ * The two faces where the cutaway slices a mound of soil (a half ellipse, radius r and height h,
+ * standing at y), each wound to face into the open wedge so it is lit as an outside face.
+ */
+function moundCuts(T: typeof THREE, r: number, h: number, y: number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const steps = 16;
+  for (const [a, side] of [
+    [WEDGE[0], 1],
+    [WEDGE[1], -1],
+  ] as const) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    // The way into the wedge: toward larger angles from its first edge, smaller from its second.
+    const n: [number, number, number] = [-s * side, 0, c * side];
+    const at = (rr: number, yy: number): [number, number, number] => [rr * c, yy, rr * s];
+    for (let i = 0; i < steps; i++) {
+      const t0 = (i / steps) * (Math.PI / 2);
+      const t1 = ((i + 1) / steps) * (Math.PI / 2);
+      const A = at(0, y);
+      const B = at(r * Math.cos(t0), y + h * Math.sin(t0));
+      const C = at(r * Math.cos(t1), y + h * Math.sin(t1));
+      // Flip the triangle if its winding faces away from the wedge.
+      const u: [number, number, number] = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+      const v: [number, number, number] = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      // Only the horizontal part of the cross product matters: the face is vertical.
+      const cx = u[1] * v[2] - u[2] * v[1];
+      const cz = u[0] * v[1] - u[1] * v[0];
+      const facing = cx * n[0] + cz * n[2];
+      pos.push(...A, ...(facing >= 0 ? [...B, ...C] : [...C, ...B]));
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function thermal(ctx: KindContext, bin: Bin, glow: number, mo: MachineOptions): Machine {
   const T = ctx.three;
   const g = new T.Group();
   const heat = { value: 0 };
-  // A vessel in section: steel, insulation and firebrick round a core of molten rock or salt.
+  const vessel = mo.vessel;
+  const kiln = vessel === "kiln";
+  const day = mo.day;
+  // A vessel in section round a core of molten rock or salt: steel, insulation and firebrick for a
+  // bath or a crucible; for a kiln, a shell of rock fused glassy and a thick blanket of soil.
   const y0 = -0.9;
   const y1 = 0.8;
-  const layers: [number, number, string, number][] = [
-    [1.06, 1.16, "#7d848e", 0],
-    [0.86, 1.06, "#cfc6b4", 0],
-    [0.72, 0.86, "#a05a3c", 9],
-  ];
+  const layers: [number, number, string, number][] = kiln
+    ? [
+        [0.86, 1.5, "#8a8984", 0],
+        [0.72, 0.86, "#3c3431", 0],
+      ]
+    : [
+        [1.06, 1.16, "#7d848e", 0],
+        [0.86, 1.06, "#cfc6b4", 0],
+        [0.72, 0.86, "#a05a3c", 9],
+      ];
+  const outer = kiln ? 1.5 : 1.16;
   for (const [ri, ro, colour, panel] of layers)
     g.add(
       new T.Mesh(
         bin.add(annulus(T, ri, ro, y0, y1, WEDGE, 72)),
-        solid(ctx, bin, { colour, rim: "#302820", gloss: 0.3, panel, heat, heatColour: "#ff7a2a" }),
+        solid(ctx, bin, {
+          colour,
+          rim: "#302820",
+          gloss: kiln ? 0.1 : 0.3,
+          panel,
+          heat,
+          heatColour: "#ff7a2a",
+          day,
+        }),
       ),
     );
   const base = new T.Mesh(
-    bin.add(annulus(T, 0, 1.16, y0 - 0.14, y0, WEDGE, 72)),
+    bin.add(annulus(T, 0, outer, y0 - 0.14, y0, WEDGE, 72)),
     solid(ctx, bin, {
-      colour: "#a05a3c",
+      colour: kiln ? "#8a8984" : "#a05a3c",
       rim: "#302820",
-      gloss: 0.3,
-      panel: 9,
+      gloss: kiln ? 0.1 : 0.3,
+      panel: kiln ? 0 : 9,
       heat,
       heatColour: "#ff7a2a",
+      day,
     }),
   );
   g.add(base);
-  const meltU = { uHeat: heat, uGlow: { value: glow }, uTime: { value: 0 } };
+  if (kiln) {
+    // The soil heaped over the top, cut open with the rest.
+    const cap = new T.Mesh(
+      bin.add(new T.SphereGeometry(outer, 64, 16, 0, Math.PI * 2, 0, Math.PI / 2)),
+      solid(ctx, bin, {
+        colour: "#8a8984",
+        rim: "#302820",
+        gloss: 0.1,
+        wedge: WEDGE,
+        heat,
+        heatColour: "#ff7a2a",
+        day,
+      }),
+    );
+    cap.scale.y = 0.42;
+    cap.position.y = y1;
+    g.add(cap);
+    // The cut through the heaped soil, so the mound reads as solid ground over the core.
+    g.add(
+      new T.Mesh(
+        bin.add(moundCuts(T, outer, outer * 0.42, y1)),
+        solid(ctx, bin, {
+          colour: "#8a8984",
+          rim: "#302820",
+          gloss: 0.1,
+          heat,
+          heatColour: "#ff7a2a",
+          day,
+        }),
+      ),
+    );
+  }
+  const meltU = {
+    uHeat: heat,
+    uGlow: { value: glow },
+    uTime: { value: 0 },
+    uFlow: { value: kiln ? 0.08 : 0.35 },
+  };
   const melt = new T.Mesh(
-    bin.add(annulus(T, 0, 0.72, y0, y1 - 0.25, WEDGE, 72)),
+    bin.add(annulus(T, 0, 0.72, y0, kiln ? y1 : y1 - 0.25, WEDGE, 72)),
     bin.add(
       new T.ShaderMaterial({
         vertexShader: `${VERT_HEAD}\nvarying vec3 vW; varying vec3 vN;\nvoid main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; ${VERT_TAIL} }`,
@@ -1005,11 +1211,13 @@ function thermal(ctx: KindContext, bin: Bin, glow: number): Machine {
           uniform float uHeat;
           uniform float uGlow;
           uniform float uTime;
+          uniform float uFlow;
           varying vec3 vW;
           varying vec3 vN;
           void main() {
-            // Convection: hot melt rising in the middle, cooler crust drifting on top.
-            vec3 q = vec3(vW.x * 2.2, vW.y * 2.2 - uTime * 0.35, vW.z * 2.2);
+            // Convection: hot melt rising in the middle, cooler crust drifting on top. Fused rock
+            // in a kiln barely moves; it glows as it holds its heat.
+            vec3 q = vec3(vW.x * 2.2, vW.y * 2.2 - uTime * uFlow, vW.z * 2.2);
             float n = vnoise(q) * 0.6 + vnoise(q * 2.7 + 3.0) * 0.4;
             float top = step(0.5, normalize(vN).y);
             float crust = top * smoothstep(0.55, 0.7, vnoise(vec3(vW.xz * 5.0, uTime * 0.05)));
@@ -1025,55 +1233,186 @@ function thermal(ctx: KindContext, bin: Bin, glow: number): Machine {
     ),
   );
   g.add(melt);
-  // Electrodes dipping into the melt, their tips glowing.
-  const electrodeMat = solid(ctx, bin, {
-    colour: "#33363c",
-    rim: "#ff8a40",
-    gloss: 0.5,
-    heat,
-    heatColour: "#ff7a2a",
-  });
-  for (const [x, z] of [
-    [-0.32, -0.25],
-    [0.3, -0.3],
-    [0.02, 0.32],
-  ] as const) {
-    const e = new T.Mesh(bin.add(new T.CylinderGeometry(0.05, 0.05, 1.3, 12)), electrodeMat);
-    e.position.set(x, 0.62, z);
-    g.add(e);
+  const surfaceY = kiln ? y1 + outer * 0.42 : y1 - 0.25;
+  // The bath's electrodes, and the current arcing where each meets the melt: a flicker from the
+  // first moment the power is on, which grows into a steady glow as the bath heats.
+  let arcs: Points | undefined;
+  if (vessel === "bath") {
+    const electrodeMat = solid(ctx, bin, {
+      colour: "#33363c",
+      rim: "#ff8a40",
+      gloss: 0.5,
+      heat,
+      heatColour: "#ff7a2a",
+      day,
+    });
+    const tips: [number, number][] = [
+      [-0.32, -0.25],
+      [0.3, -0.3],
+      [0.02, 0.32],
+    ];
+    for (const [x, z] of tips) {
+      const e = new T.Mesh(bin.add(new T.CylinderGeometry(0.05, 0.05, 1.3, 12)), electrodeMat);
+      e.position.set(x, 0.62, z);
+      g.add(e);
+    }
+    const tipPos = new Float32Array(tips.flatMap(([x, z]) => [x, y1 - 0.25, z]));
+    arcs = glowPoints(ctx, bin, {
+      count: 0,
+      seed: 69,
+      colour: "#ffd2a0",
+      size: 0.32,
+      maxPx: 40,
+      attributes: { aTip: { array: tipPos, size: 3 } },
+      uniforms: { uHeat: heat, uGlow: { value: glow } },
+      decl: "attribute vec3 aTip; uniform float uHeat; uniform float uGlow;",
+      body: /* glsl */ `
+        pos = aTip;
+        float fl = 0.6 + 0.4 * sin(uTime * 31.0 + aSeed.x * 50.0) * sin(uTime * 13.0 + aSeed.y * 20.0);
+        alpha = (0.25 + 0.75 * uHeat) * (0.5 + 0.5 * uGlow) * fl;
+        size = 0.7 + 0.5 * uHeat;`,
+    });
+    g.add(arcs.points);
   }
-  const fume = glowPoints(ctx, bin, {
-    count: 900,
-    seed: 67,
-    colour: "#ffb070",
-    size: 0.05,
-    maxPx: 8,
-    uniforms: { uHeat: heat },
-    decl: "uniform float uHeat;",
-    body: /* glsl */ `
-      float s = fract(aSeed.x + uTime * 0.15);
-      float r = sqrt(aSeed.y) * 0.65;
-      float a = aSeed.z * 6.2832 + s * 2.0;
-      pos = vec3(cos(a) * r * (1.0 + s * 0.4), ${(y1 - 0.25).toFixed(2)} + s * 1.6, sin(a) * r * (1.0 + s * 0.4));
-      alpha = uHeat * (1.0 - s) * (0.12 + 0.3 * aSeed2.x);
-      col = mix(vec3(1.0, 0.55, 0.25), vec3(0.6, 0.55, 0.7), s);`,
-  });
-  g.add(fume.points);
+  // Sunlight concentrated on the melt: a field of heliostats on the side away from the Sun for a
+  // crucible, the lander's one mirror on its mast for a kiln. A hot spot shows where it lands.
+  const sunOn = { value: 0 };
+  let field: ReturnType<typeof mirrors> | undefined;
+  let spot: Points | undefined;
+  if (vessel !== "bath") {
+    const target: [number, number, number] = [0, surfaceY, 0];
+    const spots: { at: [number, number, number]; size: number }[] = [];
+    const away = Math.atan2(-mo.sun[2], -mo.sun[0]);
+    if (kiln) spots.push({ at: [Math.cos(away) * 2.3, 1.9, Math.sin(away) * 2.3], size: 1.5 });
+    else {
+      const rows = ctx.detail < 0.5 ? 2 : 3;
+      for (let row = 0; row < rows; row++) {
+        const rr = 2.1 + row * 0.75;
+        const per = 7 + row * 3;
+        for (let k = 0; k < per; k++) {
+          const a = away + ((k - (per - 1) / 2) / per) * 2.6 + row * 0.1;
+          spots.push({
+            at: [Math.cos(a) * rr, y0 + 0.55 + row * 0.12, Math.sin(a) * rr],
+            size: 0.55,
+          });
+        }
+      }
+    }
+    field = mirrors(ctx, bin, spots, target, mo.sun, y0 - 0.14, day);
+    g.add(field.group);
+    spot = glowPoints(ctx, bin, {
+      count: 0,
+      seed: 71,
+      colour: "#fff2d8",
+      size: kiln ? 0.9 : 0.7,
+      maxPx: 60,
+      attributes: { aAt: { array: new Float32Array(target), size: 3 } },
+      uniforms: { uOn: sunOn },
+      decl: "attribute vec3 aAt; uniform float uOn;",
+      body: "pos = aAt; alpha = uOn * (0.85 + 0.15 * sin(uTime * 2.3)); size = 0.6 + 0.4 * uOn;",
+    });
+    g.add(spot.points);
+  }
+  // A crucible's dome, where the vapours condense in bands: each element deposits where the glass is
+  // just cool enough for it, the least volatile nearest the melt, the most volatile at the crown.
+  const deposit = { value: 0 };
+  if (vessel === "crucible") {
+    const domeR = 1.25;
+    const dome = new T.Mesh(
+      bin.add(new T.SphereGeometry(domeR, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2)),
+      bin.add(
+        new T.ShaderMaterial({
+          vertexShader: `${VERT_HEAD}\nvarying vec3 vW; varying vec3 vN;\nvoid main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; ${VERT_TAIL} }`,
+          fragmentShader: /* glsl */ `
+            ${FRAG_HEAD}
+            ${NOISE}
+            uniform float uDeposit;
+            uniform float uHeat;
+            uniform vec3 cBand[5];
+            varying vec3 vW;
+            varying vec3 vN;
+            void main() {
+              float a = atan(vW.z, vW.x);
+              if (a > ${WEDGE[0].toFixed(2)} && a < ${WEDGE[1].toFixed(2)}) discard;
+              vec3 V = normalize(cameraPosition - vW);
+              float mu = abs(dot(normalize(vN), V));
+              float h = clamp((vW.y - ${y1.toFixed(2)}) / ${domeR.toFixed(2)}, 0.0, 0.999);
+              int k = int(h * 5.0);
+              float edge = 1.0 - smoothstep(0.42, 0.5, abs(fract(h * 5.0) - 0.5));
+              // Each band thickens in turn as the still runs, the lowest first.
+              float dep = smoothstep(float(k) * 0.16, float(k) * 0.16 + 0.3, uDeposit);
+              float grain = 0.75 + 0.5 * vnoise(vW * 18.0);
+              vec3 c = vec3(0.6, 0.7, 0.8) * 0.05 * pow(clamp(1.0 - mu, 0.0, 1.0), 2.0);
+              c += cBand[k] * dep * grain * edge * (0.25 + 0.35 * uHeat);
+              gl_FragColor = vec4(c, 1.0);
+              ${FRAG_TAIL}
+            }`,
+          uniforms: {
+            uDeposit: deposit,
+            uHeat: heat,
+            cBand: {
+              value: ["#8a8f98", "#d58a4a", "#c8c2b0", "#ffd36a", "#9fd8ff"].map((c) =>
+                lin(ctx, c),
+              ),
+            },
+          },
+          transparent: true,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+          side: T.DoubleSide,
+        }),
+      ),
+    );
+    dome.position.y = y1;
+    g.add(dome);
+  }
+  // Vapour off the melt (none from a sealed kiln), rising and spreading, kept inside a dome.
+  const spread = vessel === "crucible" ? "0.5" : "0.4";
+  const rise = vessel === "crucible" ? "1.0" : "1.6";
+  const fume = kiln
+    ? undefined
+    : glowPoints(ctx, bin, {
+        count: 900,
+        seed: 67,
+        colour: "#ffb070",
+        size: 0.05,
+        maxPx: 8,
+        uniforms: { uHeat: heat },
+        decl: "uniform float uHeat;",
+        body: /* glsl */ `
+          float s = fract(aSeed.x + uTime * 0.15);
+          float r = sqrt(max(aSeed.y, 0.0)) * 0.65;
+          float a = aSeed.z * 6.2832 + s * 2.0;
+          pos = vec3(cos(a) * r * (1.0 + s * ${spread}), ${(y1 - 0.25).toFixed(2)} + s * ${rise}, sin(a) * r * (1.0 + s * ${spread}));
+          alpha = uHeat * (1.0 - s) * (0.12 + 0.3 * aSeed2.x);
+          col = mix(vec3(1.0, 0.55, 0.25), vec3(0.6, 0.55, 0.7), s);`,
+      });
+  if (fume) g.add(fume.points);
   return {
     group: g,
-    radius: 1.5,
+    radius: vessel === "crucible" ? 2.2 : kiln ? 1.8 : 1.5,
     floor: y0 - 0.14,
-    centre: 0,
-    core: "#ffa040",
+    centre: kiln ? 0.2 : 0,
+    core: kiln ? "#ff8a3a" : "#ffa040",
     update(time, h, p, pixels) {
       heat.value = h;
       meltU.uTime.value = time;
-      fume.update(time, p, pixels);
+      fume?.update(time, p, pixels);
+      arcs?.update(time, p, pixels);
+      // The mirrors work by day. A kiln's mirror stops at nightfall, and the core it filled glows on.
+      const sun = ramp(p, 0.02, 0.1) * (kiln ? 1 - ramp(p, 0.26, 0.36) : 1);
+      sunOn.value = sun;
+      if (field) field.on.value = sun;
+      spot?.update(time, p, pixels);
+      deposit.value = ramp(p, 0.12, 0.55);
     },
   };
 }
 
-const BUILDERS: Record<ReactorType, (ctx: KindContext, bin: Bin, glow: number) => Machine> = {
+const BUILDERS: Record<
+  ReactorType,
+  (ctx: KindContext, bin: Bin, glow: number, o: MachineOptions) => Machine
+> = {
   tokamak,
   stellarator,
   laser,
@@ -1082,6 +1421,12 @@ const BUILDERS: Record<ReactorType, (ctx: KindContext, bin: Bin, glow: number) =
   thermal,
 };
 
-export function makeMachine(ctx: KindContext, bin: Bin, type: ReactorType, glow: number): Machine {
-  return BUILDERS[type](ctx, bin, glow);
+export function makeMachine(
+  ctx: KindContext,
+  bin: Bin,
+  type: ReactorType,
+  glow: number,
+  o: MachineOptions,
+): Machine {
+  return BUILDERS[type](ctx, bin, glow, o);
 }

@@ -1,6 +1,10 @@
 /**
  * A mass driver: a straight track of coils on a world's surface, slugs racing up it in packets,
  * then flung off into space as a spreading stream. Shared by the Moon, Mercury and launch scenes.
+ *
+ * The track is laid coil by coil, each growing into place. While it is short, test slugs run up the
+ * part that is laid and stop at its end; only a finished track throws them to space, since a slug
+ * leaves at the speed the whole length of coils gives it.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -14,6 +18,8 @@ export interface Driver {
   laid(share: number): void;
   /** Whether slugs fly, 0 to 1. */
   firing(on: number): void;
+  /** Share of the full cadence launching, 0 to 1 (1 unless set): packets join one by one. */
+  rate(share: number): void;
   update(time: number, pixel: number): void;
   dispose(): void;
 }
@@ -39,6 +45,11 @@ export interface DriverOptions {
   count?: number;
 }
 
+const ramp01 = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+
 export function makeDriver(
   ctx: KindContext,
   s: Shapes,
@@ -49,6 +60,21 @@ export function makeDriver(
   const T = ctx.three;
   const group = new T.Group();
   const coils = makeTrack(ctx, s, m, bag, o.coils, o.a.distanceTo(o.b), o.coilSize);
+  const coilAt = new T.Matrix4();
+  const coilQ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2);
+  const coilP = new T.Vector3();
+  const coilS = new T.Vector3();
+  const length = o.a.distanceTo(o.b);
+  /** Coil i at share k of its size, risen from the bed. */
+  const sizeCoil = (i: number, k: number) => {
+    const g = Math.max(1e-4, k);
+    coilP.set((i / (o.coils - 1)) * length, o.coilSize * 0.6 * g, 0);
+    coils.setMatrixAt(i, coilAt.compose(coilP, coilQ, coilS.setScalar(o.coilSize * g)));
+    coils.instanceMatrix.needsUpdate = true;
+  };
+  let front = -1;
+  let on = 0;
+  let laid = 1;
   const holder = new T.Group();
   holder.position.copy(o.a);
   holder.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), o.b.clone().sub(o.a).normalize());
@@ -100,12 +126,27 @@ export function makeDriver(
   return {
     group,
     laid(share) {
-      coils.count = Math.round(o.coils * share);
-      rail.reveal.value = share * 1.02;
+      laid = Math.min(1, Math.max(0, share));
+      const f = o.coils * laid;
+      const whole = Math.min(o.coils, Math.floor(f));
+      // The coil being laid grows into place; the last one that was is set whole again (beyond
+      // the count, it is hidden anyway).
+      if (front >= 0 && front !== whole) sizeCoil(front, 1);
+      front = whole < o.coils ? whole : -1;
+      if (front >= 0) sizeCoil(front, f - whole);
+      coils.count = Math.min(o.coils, whole + 1);
+      rail.reveal.value = laid * 1.02;
+      run.len.value = laid * 1.02;
+      fling.on.value = on * ramp01((laid - 0.9) / 0.1);
     },
-    firing(on) {
-      run.on.value = on;
-      fling.on.value = on;
+    firing(k) {
+      on = k;
+      run.on.value = k;
+      fling.on.value = k * ramp01((laid - 0.9) / 0.1);
+    },
+    rate(share) {
+      run.share.value = share;
+      fling.share.value = share;
     },
     update(time, pixel) {
       rail.update(time);

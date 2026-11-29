@@ -16,7 +16,7 @@ target: >-
   at 10 Gbit/s or more.
 exists:
   - text: The Lunar Laser Communication Demonstration on NASA's LADEE set a downlink record of 622 megabits per second from lunar orbit in 2013.
-    url: https://en.wikipedia.org/wiki/Lunar_Laser_Communication_Demonstration
+    url: https://www.nasa.gov/news-release/nasa-laser-communication-system-sets-record-with-data-transmissions-to-and-from-moon/
     year: 2013
   - text: NASA's O2O laser terminal, built for Orion on the Artemis II crewed lunar flight, sends data to Earth at up to 260 megabits per second.
     url: https://www.nasa.gov/directorates/somd/space-communications-navigation-program/whats-next-the-future-of-nasas-laser-communications/
@@ -24,9 +24,9 @@ exists:
   - text: China's Queqiao-2 relay satellite entered lunar orbit on 25 March 2024, after about 112 hours in flight, and moved to a 24-hour elliptical orbit to relay for the far-side Chang'e-4 and Chang'e-6 missions.
     url: http://www.news.cn/tech/20240325/4ed8c38382cb436d8ea4d991445a16b9/c.html
     year: 2024
-  - text: Intuitive Machines won NASA's Near Space Network Services relay contract in September 2024 and plans five lunar data relay satellites, the first on its IM-3 mission.
-    url: https://en.wikipedia.org/wiki/Intuitive_Machines
-    year: 2024
+  - text: Intuitive Machines, which holds NASA's Near Space Network Services relay contract, plans five lunar data relay satellites, the first on its third mission, IM-3.
+    url: https://investors.intuitivemachines.com/news-releases/news-release-details/intuitive-machines-selects-spacex-launch-its-fourth-lunar-lander
+    year: 2025
   - text: On 3 March 2025 NASA and the Italian Space Agency's LuGRE receiver on the Blue Ghost lander became the first to acquire and track GPS and Galileo signals on the Moon's surface, and got a navigation fix there.
     url: https://www.nasa.gov/directorates/somd/space-communications-navigation-program/nasa-successfully-acquires-gps-signals-on-moon/
     year: 2025

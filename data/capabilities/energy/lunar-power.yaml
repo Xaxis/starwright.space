@@ -41,4 +41,4 @@ inventions: [night-kiln]
 scene:
   kind: moon
   focus: A lunar base at dusk, its mirrors folding as the long night falls and its buried heat stores begin to glow.
-  params: { bases: 0.5, mines: 0.3, domes: 0.2 }
+  params: { bases: 0.5, mines: 0.3, domes: 0.2, night: true }

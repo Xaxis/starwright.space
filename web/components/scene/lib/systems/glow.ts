@@ -4,6 +4,10 @@
  * way to a new copy, packets on a link) and lines whose pulses run along them (links, beams,
  * lineage). Each point keeps a minimum size in pixels, so a light a metre across still glows from
  * a kilometre up, and each is additive, so the bloom pass turns crowds of them into a haze.
+ *
+ * Arrivals read as events: a light flares as it comes on and settles to its own glow, and a link
+ * flashes along its length when its drawing tip reaches the far end. Both windows scale with the
+ * thing's own window on the clock, so they look the same whatever unit a kind's clock counts in.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -28,6 +32,7 @@ ${VERT_HEAD}
 attribute vec2 aGrow;
 attribute vec3 aColour;
 attribute float aSeed;
+attribute float aScale;
 uniform float uBuilt;
 uniform float uTime;
 uniform float uSize;
@@ -36,16 +41,27 @@ uniform float uMin;
 uniform float uMax;
 uniform float uTwinkle;
 uniform float uGain;
+uniform float uFlare;
+uniform float uHaze;
 varying vec3 vColour;
 varying float vAlpha;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  float on = smoothstep(aGrow.x + aGrow.y * 0.6, aGrow.x + aGrow.y * 1.4 + 1e-4, uBuilt);
+  float t0 = aGrow.x + aGrow.y * 0.6;
+  float t1 = aGrow.x + aGrow.y * 1.4 + 1e-4;
+  float on = smoothstep(t0, t1, uBuilt);
+  // The flare: brightest as the light finishes coming on, gone after two and a half windows. Lights
+  // a kind keeps on from before its clock starts (a negative start) do not flare.
+  float flare = uFlare * on * (1.0 - smoothstep(t1, t1 + aGrow.y * 2.5 + 1e-4, uBuilt)) * step(0.0, aGrow.x);
   float tw = 1.0 - uTwinkle * (0.5 + 0.5 * sin(uTime * (0.8 + aSeed * 2.5) + aSeed * 61.0));
-  vAlpha = on;
-  vColour = aColour * tw * uGain;
-  gl_PointSize = clamp(uPixel * uSize / max(-mv.z, 1e-6), uMin, uMax) * step(0.001, on);
+  float raw = uPixel * uSize * aScale * (1.0 + flare * 0.7) / max(-mv.z, 1e-6);
+  // A light held at the minimum size gives back the light it does not cover (down to uHaze), so a
+  // far crowd reads as a haze rather than a white blot.
+  float fade = mix(1.0, clamp(raw / uMin, 0.0, 1.0), 1.0 - uHaze);
+  vAlpha = on * fade;
+  vColour = aColour * tw * uGain * (1.0 + flare * 1.6);
+  gl_PointSize = clamp(raw, uMin, uMax) * step(0.001, on);
   ${VERT_TAIL}
 }`;
 
@@ -56,6 +72,8 @@ export interface Glows {
     uSize: { value: number };
     uMin: { value: number };
     uMax: { value: number };
+    uFlare: { value: number };
+    uHaze: { value: number };
   };
   /** Pixel scale for sizes: call each frame with the canvas height in device pixels. */
   update(pixelHeight: number): void;
@@ -71,10 +89,18 @@ export interface GlowOptions {
   colour: Float32Array | THREE.Color;
   /** Size in scene units at distance 1, and the pixel clamp. */
   size: number;
+  /** A multiple of size per point (a hub larger than its town), 1 when left out. */
+  scale?: Float32Array;
   min?: number;
   max?: number;
   twinkle?: number;
   gain?: number;
+  /** How brightly a light flares as it comes on, before settling: 0 none, 1 about two and a half
+   * times its glow. */
+  flare?: number;
+  /** The least a light held at the minimum size keeps of its brightness: 1 (all of it) keeps a
+   * metre-wide light bright from any distance; lower lets a far crowd fade to a haze. */
+  haze?: number;
 }
 
 export function makeGlows(ctx: KindContext, clock: GrowClock, o: GlowOptions): Glows {
@@ -97,6 +123,7 @@ export function makeGlows(ctx: KindContext, clock: GrowClock, o: GlowOptions): G
   const seed = new Float32Array(n);
   for (let i = 0; i < n; i++) seed[i] = (((i * 0.6180339887) % 1) + (i % 7) * 0.13) % 1;
   geo.setAttribute("aSeed", new T.BufferAttribute(seed, 1));
+  geo.setAttribute("aScale", new T.BufferAttribute(o.scale ?? new Float32Array(n).fill(1), 1));
   const uniforms = {
     uBuilt: clock.uBuilt,
     uTime: clock.uTime,
@@ -106,6 +133,8 @@ export function makeGlows(ctx: KindContext, clock: GrowClock, o: GlowOptions): G
     uMax: { value: o.max ?? 40 },
     uTwinkle: { value: o.twinkle ?? 0.3 },
     uGain: { value: o.gain ?? 1 },
+    uFlare: { value: o.flare ?? 0.5 },
+    uHaze: { value: o.haze ?? 1 },
     uDot: { value: glowTexture(ctx) },
   };
   const mat = new T.ShaderMaterial({
@@ -162,6 +191,7 @@ uniform float uRate;
 uniform float uPixel;
 uniform float uMin;
 uniform float uMax;
+uniform float uFade;
 varying vec3 vColour;
 varying float vAlpha;
 ${PATH}
@@ -170,8 +200,9 @@ void main() {
   vec3 p = pathAt(aFrom, aTo, aFlow.x, s);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  float w0 = smoothstep(aWindow.x, aWindow.x + (aWindow.y - aWindow.x) * 0.12 + 1e-4, uClock);
-  float w1 = 1.0 - smoothstep(aWindow.y - (aWindow.y - aWindow.x) * 0.12 - 1e-4, aWindow.y, uClock);
+  float fl = (uFade > 0.0 ? uFade : (aWindow.y - aWindow.x) * 0.28) + 1e-4;
+  float w0 = smoothstep(aWindow.x, aWindow.x + fl, uClock);
+  float w1 = 1.0 - smoothstep(aWindow.y - fl, aWindow.y, uClock);
   float live = w0 * w1;
   vAlpha = live * smoothstep(0.0, 0.08, s) * (1.0 - smoothstep(0.85, 1.0, s));
   vColour = aColour;
@@ -195,16 +226,23 @@ export interface Flow {
     uRate: { value: number };
     uMin: { value: number };
     uMax: { value: number };
+    uFade: { value: number };
   };
   update(time: number, pixelHeight: number): void;
   dispose(): void;
 }
 
-/** Particles along arcs, each running while uClock is inside its window. */
+/**
+ * Particles along arcs, each running while uClock is inside its window. They fade in and out over
+ * `fade` of the clock at each end of their window, or over 28 percent of the window when left out,
+ * so a batch that starts together (a replicator's next generation of parts) eases in rather than
+ * appearing in one step. A long-running stream wants a fixed fade, or it would take most of the
+ * story to appear.
+ */
 export function makeFlow(
   ctx: KindContext,
   f: FlowSpec,
-  o: { rate: number; sphere?: boolean; min?: number; max?: number },
+  o: { rate: number; sphere?: boolean; min?: number; max?: number; fade?: number },
 ): Flow {
   const T = ctx.three;
   const n = Math.floor(f.from.length / 3);
@@ -222,6 +260,7 @@ export function makeFlow(
     uPixel: { value: 1 },
     uMin: { value: o.min ?? 1.2 },
     uMax: { value: o.max ?? 24 },
+    uFade: { value: o.fade ?? 0 },
     uDot: { value: glowTexture(ctx) },
   };
   const mat = new T.ShaderMaterial({
@@ -260,11 +299,15 @@ varying float vAlong;
 varying float vDrawn;
 varying float vSeed;
 varying float vWeight;
+varying float vFlash;
 ${PATH}
 void main() {
   vec3 p = pathAt(aFrom, aTo, aLink.x, aLink.y);
   vAlong = aLink.y;
-  vDrawn = clamp((uClock - aBorn.x) / max(aBorn.y, 1e-4), 0.0, 1.0);
+  float u = (uClock - aBorn.x) / max(aBorn.y, 1e-4);
+  vDrawn = clamp(u, 0.0, 1.0);
+  // Once drawn, the whole link flashes and settles over two and a half drawing times.
+  vFlash = smoothstep(0.85, 1.0, u) * (1.0 - smoothstep(1.0, 3.5, u));
   vSeed = aLink.z;
   vWeight = aLink.w;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -277,19 +320,23 @@ uniform float uTime;
 uniform float uPulses;
 uniform float uSpeed;
 uniform float uGain;
+uniform float uFlash;
 uniform vec3 cLine;
 uniform vec3 cPulse;
 varying float vAlong;
 varying float vDrawn;
 varying float vSeed;
 varying float vWeight;
+varying float vFlash;
 void main() {
   if (vAlong > vDrawn) discard;
-  // The drawing tip glows; pulses run along a finished link.
-  float tip = smoothstep(vDrawn - 0.12, vDrawn, vAlong) * step(vDrawn, 0.999);
+  // The drawing tip glows, fading as it reaches the far end; pulses run along a finished link.
+  float tip = smoothstep(vDrawn - 0.12, vDrawn, vAlong) * (1.0 - smoothstep(0.9, 1.0, vDrawn));
   float ph = vAlong * 2.0 - uTime * uSpeed * (0.6 + vSeed) + vSeed * 17.0;
   float pulse = pow(max(0.5 + 0.5 * sin(ph * 6.2832), 0.0), 14.0) * uPulses * step(0.5, fract(vSeed * 7.3) + uPulses * 0.6);
-  vec3 c = cLine * (0.35 + 0.65 * vWeight) + cPulse * (pulse * 2.6 + tip * 2.0);
+  // The flash is brightest at the far end, so the link reads as answered.
+  float flash = uFlash * vFlash * (0.55 + 0.45 * vAlong);
+  vec3 c = cLine * (0.35 + 0.65 * vWeight) + cPulse * (pulse * 2.6 + tip * 2.0 + flash * 1.4);
   float a = (0.25 + 0.75 * vWeight) * uGain;
   gl_FragColor = vec4(c * a, a);
   ${FRAG_TAIL}
@@ -313,6 +360,7 @@ export interface Links {
     uPulses: { value: number };
     uSpeed: { value: number };
     uGain: { value: number };
+    uFlash: { value: number };
     cLine: { value: THREE.Color };
     cPulse: { value: THREE.Color };
   };
@@ -320,7 +368,10 @@ export interface Links {
   dispose(): void;
 }
 
-/** Links as arcs that draw themselves when the clock reaches them, then carry pulses. */
+/**
+ * Links as arcs that draw themselves when the clock reaches them, flash as they connect (`flash`,
+ * 0 for none), then carry pulses.
+ */
 export function makeLinks(
   ctx: KindContext,
   l: LinkSpec,
@@ -330,6 +381,7 @@ export function makeLinks(
     pulses: number;
     speed?: number;
     gain?: number;
+    flash?: number;
     sphere?: boolean;
   },
 ): Links {
@@ -370,6 +422,7 @@ export function makeLinks(
     uPulses: { value: o.pulses },
     uSpeed: { value: o.speed ?? 0.4 },
     uGain: { value: o.gain ?? 1 },
+    uFlash: { value: o.flash ?? 0.6 },
     cLine: { value: o.line },
     cPulse: { value: o.pulse },
   };

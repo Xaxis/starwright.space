@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: reactor
   focus: A buried core of fused rock glowing orange under its blanket of grey soil as the night begins.
-  params: { type: thermal, glow: 0.7 }
+  params: { type: thermal, glow: 0.7, world: moon, vessel: kiln }

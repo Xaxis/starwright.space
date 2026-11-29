@@ -8,7 +8,7 @@
 import type * as THREE from "three";
 import { makeEarth } from "../bodies.ts";
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
-import type { Kit, Layout, Model } from "./kit.ts";
+import { type Kit, type Layout, type Model, phase, ramp } from "./kit.ts";
 
 const RIB = 0.56;
 
@@ -151,7 +151,7 @@ export default function tether(kit: Kit): Model {
           void main() {
             float d = vY * ${gap.toFixed(2)};
             float pulse = 0.6 + 0.4 * sin(d * 1.2 + uTime * 8.0);
-            float k = pow(vFace, 2.0) * exp(-d * 0.004) * pulse * uOn * 0.9;
+            float k = vFace * vFace * exp(-d * 0.004) * pulse * uOn * 0.9;
             gl_FragColor = vec4(cColour * k, 1.0);
             ${FRAG_TAIL}
           }`,
@@ -192,6 +192,9 @@ export default function tether(kit: Kit): Model {
     others.push(line);
   }
 
+  // The climb runs on a clock that starts with the drive, so the ribbon only slides once the
+  // climber is running, and never jumps when the story is scrubbed.
+  const climb = phase();
   return {
     root,
     size: 2.2,
@@ -201,7 +204,7 @@ export default function tether(kit: Kit): Model {
     lookFar: 0.3,
     layout,
     update(time, _dt, run, p) {
-      const t = time * kit.speed + p * 4;
+      const t = climb(time, kit.speed * run) + 4 * ramp(p, 0.12, 1);
       weave.offset.y = -t * 0.35;
       for (const [i, r] of rollers.entries()) r.rotation.x = (i % 2 ? 1 : -1) * t * 3;
       beamU.uTime.value = t;

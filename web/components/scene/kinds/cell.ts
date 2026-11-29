@@ -29,6 +29,7 @@ import {
   LIGHT,
   lin,
   makeBackdrop,
+  mix,
   onSphere,
   pixelScale,
   ramp,
@@ -84,7 +85,8 @@ vec3 voronoi(vec2 p) {
       if (d < d1) { d2 = d1; d1 = d; id = h.z; }
       else if (d < d2) d2 = d;
     }
-  return vec3(sqrt(d1), sqrt(d2) - sqrt(d1), id);
+  float s1 = sqrt(max(d1, 0.0));
+  return vec3(s1, sqrt(max(d2, 0.0)) - s1, id);
 }
 void main() {
   vec2 p = vW.xz;
@@ -103,6 +105,9 @@ void main() {
   // Water channels wind through it, dark; the dense patches are towers, brighter.
   float channel = smoothstep(0.035, 0.0, abs(fbm(vec3(p * 0.012, 5.0)) - 0.5));
   c = cHeart * (0.1 + 0.35 * body * (0.6 + 0.4 * v.z)) * (0.25 + 1.6 * dens * dens) * (1.0 - 0.8 * channel);
+  // Water runs through the channels, glinting as it goes.
+  float run = pow(max(vnoise(vec3(p * 0.08 - vec2(uTime * 0.25, uTime * 0.1), uTime * 0.05)), 0.0), 3.0);
+  c += cAccent * channel * run * (0.08 + 0.12 * uGlow);
 #elif CELL == 1
   // A leaf: bricks of cells walled in green, veins running out to the edge.
   vec2 q = p / vec2(3.15, 2.0);
@@ -112,13 +117,17 @@ void main() {
   float grain = hash13(vec3(floor(q), 2.0));
   float vein = smoothstep(1.4, 0.2, abs(fract((p.y - abs(p.x) * 0.55) / 38.0) - 0.5) * 38.0);
   vein = max(vein, smoothstep(2.2, 0.3, abs(p.y)));
-  c = cHeart * (0.22 + 0.16 * grain) * (1.0 - 0.5 * wall) + vec3(0.25, 0.32, 0.1) * vein * 0.5;
+  // Sap pulses slowly out along the veins from the midrib.
+  float sap = pow(max(0.5 + 0.5 * sin(abs(p.x) * 0.12 - uTime * 0.9), 0.0), 6.0);
+  c = cHeart * (0.22 + 0.16 * grain) * (1.0 - 0.5 * wall) + vec3(0.25, 0.32, 0.1) * vein * (0.4 + 0.35 * sap);
 #elif CELL == 2
   // Tissue: cells drawn out into fibres, each with its nucleus.
   vec3 v = voronoi(p * vec2(0.35, 1.0) / 1.0);
   float edge = smoothstep(0.0, 0.08, v.y);
   float nuc = smoothstep(0.32, 0.22, v.x);
-  c = vec3(0.32, 0.12, 0.18) * (0.35 + 0.4 * edge) + cHeart * nuc * 0.5;
+  // A slow calcium wave rolls across the sheet, lighting each cell in turn.
+  float wave = pow(max(0.5 + 0.5 * sin(dot(p, vec2(0.06, 0.035)) - uTime * 0.7 + v.z * 0.6), 0.0), 6.0);
+  c = vec3(0.32, 0.12, 0.18) * (0.35 + 0.4 * edge) + cHeart * nuc * (0.5 + 0.35 * wave);
 #elif CELL == 3
   // A bloom: too many cells to see, swirled by the water.
   vec2 w = p + 18.0 * vec2(fbm(vec3(p * 0.012, uTime * 0.01)), fbm(vec3(p * 0.012 + 5.0, uTime * 0.01)));
@@ -137,7 +146,7 @@ void main() {
   // Fine detail fades out where it is smaller than a pixel, rather than shimmering.
   c = mix(c, cHeart * 0.2, smoothstep(0.3, 1.2, px));
   // The new genes glow along the growing front.
-  c += cAccent * (0.15 + 0.6 * uGlow) * exp(-abs(r - front) / 2.5) * step(uFront, uR * 0.999);
+  c += cAccent * (0.15 + 0.6 * uGlow) * exp(-abs(r - front) / 2.5) * (1.0 - smoothstep(uR * 0.9, uR, uFront));
   c = mix(c, cFog, 1.0 - exp(-length(cameraPosition - vW) / uFog));
   gl_FragColor = vec4(c, alive);
   ${FRAG_TAIL}
@@ -156,10 +165,18 @@ function fill(type: CellType, o: number, rand: () => number): Organelle[] {
     q = randomQ(rand),
   ) => list.push({ kind, centre, scale, q, born: rand() * 0.9, side });
   const nucleus = (c: [number, number, number], r: number) => {
-    // A copy for each daughter: the nucleus divides with the cell.
+    // A copy for each daughter: the nucleus divides with the cell. The copy shares the first's
+    // timing and turn, so it lies hidden inside it until the two part.
+    const first = list.length;
     for (const side of [-1, 1]) {
       put(0, c, [r, r * 0.92, r * 0.95], side, [0, 0, 0, 1]);
       put(1, [c[0] + r * 0.25, c[1] + r * 0.2, c[2]], [r * 0.32, r * 0.32, r * 0.32], side);
+    }
+    for (let k = 2; k < 4; k++) {
+      const a = list[first + k - 2] as Organelle;
+      const b = list[first + k] as Organelle;
+      b.born = a.born;
+      b.q = a.q;
     }
   };
   if (type === "microbe") {
@@ -363,9 +380,13 @@ const cell: Kind = (ctx) => {
     cAccent: { value: accent },
     uStream: { value: look.stream },
     uExtent: { value: new T.Vector3(...look.extent) },
+    // The first cell's glowing parts fade as the camera leaves it, before they would crowd into
+    // one bright blot at the colony's heart.
+    uFade: { value: 1 },
   };
   const cellDecl = /* glsl */ `
     #define CELL ${shape}
+    uniform float uFade;
     uniform float uSplit;
     uniform float uHalf;
     uniform float uWob;
@@ -391,19 +412,19 @@ const cell: Kind = (ctx) => {
     decl: cellDecl,
     body: /* glsl */ `
       vec3 n = normalize(aSeed.xyz * 2.0 - 1.0 + 1e-3);
-      vec3 c = baseShape(n) * pow(aSeed.w, 0.4) * 0.9;
+      vec3 c = baseShape(n) * pow(max(aSeed.w, 0.0), 0.4) * 0.9;
       c = stream(c, aSeed2.x);
       c += 0.03 * sin(uTime * 3.0 + aSeed2.yzw * 30.0);
       pos = inside(c, uSplit, 0.0);
       float lit = step(aSeed2.x, 0.55) * smoothstep(aSeed2.y * 0.9, aSeed2.y * 0.9 + 0.1, uOn);
       col = mix(cColour * 0.7, cAccent * 1.1, lit * uGlow);
-      alpha = 0.45 + 0.3 * lit * uGlow;`,
+      alpha = (0.45 + 0.3 * lit * uGlow) * uFade;`,
   });
   hero.add(ribo.points);
 
   // The microbe's chromosome: a supercoiled ring, built piece by piece, copied before it divides.
   let dna: ReturnType<typeof glowPoints> | undefined;
-  const dnaU = { uDNA: { value: 1 } };
+  const dnaU = { uDNA: { value: 1 }, uCopy: { value: 0 } };
   if (type === "microbe") {
     const m = ctx.detail < 0.5 ? 900 : 1800;
     const P = new Float32Array(m * 2 * 3);
@@ -429,13 +450,23 @@ const cell: Kind = (ctx) => {
       maxPx: 5,
       attributes: { aP: { array: P, size: 3 }, aA: { array: A, size: 2 } },
       uniforms: { ...cellU, ...dnaU },
-      decl: `${cellDecl}\nattribute vec3 aP; attribute vec2 aA; uniform float uDNA;`,
+      decl: `${cellDecl}\nattribute vec3 aP; attribute vec2 aA; uniform float uDNA; uniform float uCopy;`,
       body: /* glsl */ `
         pos = inside(aP, uSplit, aA.y);
-        float shown = (aA.y > 0.0 ? step(0.02, uSplit) : 1.0) * step(aA.x, uDNA);
-        float head = smoothstep(uDNA - 0.03, uDNA, aA.x) * step(uDNA, 0.999);
+        // The copy is made by two forks running both ways round the ring from its origin, laid
+        // over the first (so the copied arc shines twice as bright) until the daughters part.
+        float fork = min(aA.x, 1.0 - aA.x) * 2.0;
+        float shown;
+        float head;
+        if (aA.y > 0.0) {
+          shown = step(fork, uCopy) * step(0.001, uCopy);
+          head = smoothstep(uCopy - 0.05, uCopy, fork) * step(uCopy, 0.999);
+        } else {
+          shown = step(aA.x, uDNA);
+          head = smoothstep(uDNA - 0.03, uDNA, aA.x) * step(uDNA, 0.999);
+        }
         col = mix(cColour, cAccent * 1.4, 0.3 + 0.5 * uGlow) + vec3(1.0) * head * 2.0;
-        alpha = shown * (0.2 + 0.15 * uOn);`,
+        alpha = shown * (0.2 + 0.15 * uOn) * uFade;`,
     });
     hero.add(dna.points);
   }
@@ -478,7 +509,7 @@ const cell: Kind = (ctx) => {
         float ph = s * 11.0 - uTime * 7.0 + dot(d, vec3(12.9, 78.2, 37.7));
         float amp = 0.16 * smoothstep(0.0, 0.25, s);
         pos = base + d * s * uLen + (t1 * sin(ph) + t2 * cos(ph)) * amp;
-        alpha = 0.85 * (1.0 - s * 0.6);`,
+        alpha = 0.85 * (1.0 - s * 0.6) * uFade;`,
     });
     hero.add(flag.points);
   }
@@ -530,6 +561,8 @@ const cell: Kind = (ctx) => {
 
   // --- The colony and the mat --------------------------------------------------------------------------
   const nCol = ctx.detail < 0.5 ? 96 : 220;
+  // How bright each colony cell's skin is, crowded as they are; the first cell fades to this.
+  const colonyBright = type === "microbe" || type === "neuron" ? 0.75 : 0.45;
   const spots = colony(type, nCol, rand);
   const lg = Math.log2(nCol + 2);
   const dummy = new T.Object3D();
@@ -553,7 +586,7 @@ const cell: Kind = (ctx) => {
     wobble: look.wob,
     half: look.half,
     fill: 0.06,
-    bright: type === "microbe" || type === "neuron" ? 0.75 : 0.45,
+    bright: colonyBright,
     instances: insts,
     segments: [24, 16],
   });
@@ -689,10 +722,10 @@ const cell: Kind = (ctx) => {
     },
     decl: "uniform float uMat; uniform float uR; uniform float uR0; uniform float uY; uniform float uGlow; uniform vec3 cAccent;",
     body: /* glsl */ `
-      float r = mix(uR0, uR, sqrt(aSeed.x));
+      float r = mix(uR0, uR, sqrt(max(aSeed.x, 0.0)));
       float a = aSeed.y * 6.2832;
       pos = vec3(cos(a) * r, uY, sin(a) * r);
-      float front = mix(uR0, uR, uMat);
+      float front = uR0 * pow(max(uR / uR0, 1e-4), uMat);
       float on = smoothstep(front, front - 6.0, r);
       float tw = pow(max(sin(uTime * (1.0 + 2.0 * aSeed2.x) + aSeed2.y * 50.0), 0.0), 8.0);
       col = mix(cColour, cAccent, 0.3 + 0.5 * uGlow * aSeed2.z);
@@ -707,13 +740,13 @@ const cell: Kind = (ctx) => {
     colour: "#9fd8e8",
     size: 0.025,
     maxPx: 3,
-    uniforms: { uSpan: { value: 9 } },
-    decl: "uniform float uSpan;",
+    uniforms: { uSpan: { value: 9 }, uFade: cellU.uFade },
+    decl: "uniform float uSpan; uniform float uFade;",
     body: /* glsl */ `
       vec3 p = (aSeed.xyz - 0.5) * uSpan * 2.0;
       p += vec3(sin(uTime * 0.2 + aSeed2.x * 9.0), cos(uTime * 0.17 + aSeed2.y * 9.0), sin(uTime * 0.13 + aSeed2.z * 9.0)) * 0.4;
       pos = p;
-      alpha = 0.25 * aSeed2.w;`,
+      alpha = 0.25 * aSeed2.w * uFade;`,
   });
   scene.add(motes.points);
 
@@ -737,6 +770,8 @@ const cell: Kind = (ctx) => {
   const pose = flight(T, shots);
   const beats = storyBeats(ctx);
   const px = new T.Vector2();
+  // The point sets that move with the first cell, gathered once rather than every frame.
+  const drift = [ribo, dna, flag, motes].filter((x) => x !== undefined);
 
   return {
     view: pose(0),
@@ -751,9 +786,13 @@ const cell: Kind = (ctx) => {
       const split = divides && !neuron ? ramp(p, 0.26, 0.48) : 0;
       plate.visible = split > 0;
       plate.scale.set(1, 0.9 * Math.min(1, split * 1.15), 0.9 * Math.min(1, split * 1.15));
-      plateMat.opacity = 0.12 + 0.2 * glow;
-      rimMat.opacity = split < 1 ? 0.6 + 0.4 * glow : 0;
+      const fade = 1 - ramp(camD, 40, 110);
+      cellU.uFade.value = fade;
+      const skin = mix(colonyBright, 1, fade);
+      plateMat.opacity = (0.12 + 0.2 * glow) * fade;
+      rimMat.opacity = (0.6 + 0.4 * glow) * (1 - ramp(split, 0.82, 1)) * fade;
       for (const s of skins) {
+        s.uniforms.uBright.value = skin;
         s.uniforms.uTime.value = time;
         s.uniforms.uSplit.value = split;
         s.uniforms.uGlow.value = glow * on;
@@ -765,8 +804,9 @@ const cell: Kind = (ctx) => {
       org.uniforms.uOn.value = on;
       cellU.uOn.value = on;
       // The chromosome is pieced together first; the rest of the story runs on a whole one.
-      dnaU.uDNA.value = 0.35 + 0.65 * ramp(p, 0, 0.22);
-      for (const pts of [ribo, dna, flag, motes]) pts?.update(time, p, pixels);
+      dnaU.uDNA.value = 0.35 + 0.65 * ramp(p, 0, 0.18);
+      dnaU.uCopy.value = divides ? ramp(p, 0.16, 0.27) : 0;
+      for (const pts of drift) pts.update(time, p, pixels);
       if (spikeU) {
         spikeU.uTime.value = time;
         spikeU.uRate.value = 0.25 + 0.75 * on;
@@ -785,16 +825,17 @@ const cell: Kind = (ctx) => {
       hearts.update(time, p, pixels);
       wireU.uGrow.value = grow;
       wireU.uTime.value = time;
-      matU.uMat.value = ramp(p, 0.7, 1);
-      // The mat's edge: under the colony as it grows, if the colony is flat, then out to the rim.
-      const start = matU.uHole.value ? matU.uHole.value : colR * grow;
-      matU.uFront.value = start + (matR - start) * matU.uMat.value;
+      // Over the same stretch as the camera's last pull back, so the spreading edge holds its place
+      // in the frame rather than racing across it while the camera rests.
+      matU.uMat.value = ramp(p, 0.8, 1);
+      // The mat's edge: under the colony as it grows, if the colony is flat, then out to the rim,
+      // its radius growing by the same share each moment as a spreading colony's does, so the
+      // pulling-back camera sees it spread at an even pace.
+      const start = Math.max(1, matU.uHole.value ? matU.uHole.value : colR * grow);
+      matU.uFront.value = start * (matR / start) ** matU.uMat.value;
       matU.uTime.value = time;
       matU.uFog.value = camD * 1.6;
       mat.update(time, p, pixels);
-      // Far off, the first cell's fine parts are too small to draw.
-      hero.visible = camD < 120;
-      mem.uniforms.uFog.value = 1e6;
     },
     dispose() {
       bin.dispose();

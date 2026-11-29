@@ -5,27 +5,34 @@
  * - bases: outposts of modules, solar towers and landers, the pole first, then across the near
  *   side, their lights showing on the night side;
  * - mines: pits cut into the regolith, the shadowed polar craters first, each glowing where ore is
- *   cooked, rovers working round it;
+ *   cooked, rovers crawling round it;
  * - driver: a mass driver on Mare Tranquillitatis, slugs racing up its coils and streaming to space;
  * - domes: glass domes beside the bases, green and lit inside;
  * - telescopes: a radio dish in a far-side crater, quiet from Earth, linked home by relays over
- *   the poles.
+ *   the poles;
+ * - night: the story is a base riding into the long night. It opens on a base near the equator in
+ *   late afternoon (the poles have peaks of near-constant sun; everywhere else the night lasts
+ *   about 14.8 days), the Sun sinking as the terminator sweeps across. Each base folds its mirrors
+ *   flat as its Sun goes down, and its buried heat store glows once it is dark, carrying the power
+ *   through.
  *
  * Units are lunar radii; the Earth sits at its true distance, 221 radii. The Moon is turned south
  * up, so the pole the story starts on is the top of the frame. Bases are drawn far larger than
- * life so they read up close.
+ * life so they read up close. Every base, dome and mine grows into place in turn (modules swell,
+ * towers rise, pits widen), and landers come and go from the first base once it is working.
  */
 
 import type * as THREE from "three";
 import { makeEarth } from "../lib/bodies.ts";
 import { rng } from "../lib/particles.ts";
-import { Bag, materials, shapes } from "../lib/space/craft.ts";
+import { Bag, growable, materials, shapes } from "../lib/space/craft.ts";
 import { makeDriver } from "../lib/space/driver.ts";
 import {
   addSunlight,
   farAway,
   flag,
   grow,
+  grower,
   ll,
   makeBackdrop,
   pixelScale,
@@ -35,7 +42,7 @@ import {
   shotPath,
   storyBeats,
 } from "../lib/space/kit.ts";
-import { makeDots } from "../lib/space/points.ts";
+import { makeDots, makeFlow } from "../lib/space/points.ts";
 import { makeRibbons } from "../lib/space/ribbons.ts";
 import { makeWorld } from "../lib/space/rock.ts";
 import type { Kind } from "../types.ts";
@@ -79,6 +86,13 @@ const MINES: [number, number][] = [
   [-140, -10],
 ];
 const DISH: [number, number] = [180, -6];
+/** With night, the order bases go up in: the near side's low latitudes first, then the poles. */
+const NIGHT_ORDER = [6, 7, 10, 9, 8, 0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+/** With night, the Sun's longitude along the story, degrees: it starts 9 degrees up at the first
+ * base, sets there at about 0.3 and is far below by the end, quickening as the story pulls out. */
+const nightSunLon = (p: number) => -56.5 - 15.2 * p - 54.8 * p * p;
+/** The Sun's latitude on the Moon stays within 1.5 degrees of the equator. */
+const NIGHT_SUN_LAT = -1.5;
 
 const moon: Kind = (ctx) => {
   const T = ctx.three;
@@ -88,19 +102,26 @@ const moon: Kind = (ctx) => {
   const domes = share(ctx, "domes", 0);
   const driver = flag(ctx, "driver", false);
   const telescopes = flag(ctx, "telescopes", false);
+  const night = flag(ctx, "night", false);
   const accent = ctx.colour;
   const bag = new Bag();
+  const baseList = night ? NIGHT_ORDER.map((i) => BASES[i] as [number, number]) : BASES;
+  const first = baseList[0] as [number, number];
 
-  // South up: the group turns the Moon half over about x.
+  // The first base is the top of the frame: South up, the group turning the Moon half over about
+  // x, so the pole is; with night, turned so the first base's ground is level under the camera.
   const group = new T.Group();
-  group.rotation.x = Math.PI;
+  if (night) group.quaternion.setFromUnitVectors(ll(T, ...first), new T.Vector3(0, 1, 0));
+  else group.rotation.x = Math.PI;
   scene.add(group);
-  const toWorld = (v: THREE.Vector3) => new T.Vector3(v.x, -v.y, -v.z);
-  const sunLocal = new T.Vector3(-0.35, -0.12, -0.93).normalize();
+  const toWorld = (v: THREE.Vector3) => v.clone().applyQuaternion(group.quaternion);
+  const sunLocal = night
+    ? ll(T, nightSunLon(0), NIGHT_SUN_LAT)
+    : new T.Vector3(-0.35, -0.12, -0.93).normalize();
   const sunWorld = toWorld(sunLocal);
   const sunPos = sunWorld.clone().multiplyScalar(1e5);
   const sky = makeBackdrop(ctx);
-  addSunlight(ctx, sunWorld, 3.4, 0.08);
+  const light = addSunlight(ctx, sunWorld, 3.4, 0.08);
   const world = makeWorld(ctx, {
     map: "moon.jpg",
     radius: 1,
@@ -111,7 +132,7 @@ const moon: Kind = (ctx) => {
   group.add(world.mesh);
   const earth = makeEarth(ctx, { sun: sunPos });
   scene.add(earth.group);
-  const placeEarth = farAway(ctx, earth.group, new T.Vector3(1, 0, 0), 221, 3.67);
+  const placeEarth = farAway(ctx, earth.group, toWorld(new T.Vector3(1, 0, 0)), 221, 3.67);
 
   const s = shapes(ctx, bag);
   const m = materials(ctx, bag);
@@ -149,7 +170,8 @@ const moon: Kind = (ctx) => {
   // --- Bases: modules, solar towers, a lander and lights at each site ---------------------------
   const nBases = BASES.length;
   const modules = new T.InstancedMesh(s.cyl, m.hull, nBases * 4);
-  const towers = new T.InstancedMesh(s.box, m.panel, nBases * 3);
+  // With night they are the mirrors that charge the heat stores by day.
+  const towers = new T.InstancedMesh(s.box, night ? m.film : m.panel, nBases * 3);
   const landers = new T.InstancedMesh(s.cone, m.hull, nBases);
   const pads = new T.InstancedMesh(s.cyl, m.accent, nBases);
   bag.add({
@@ -159,7 +181,8 @@ const moon: Kind = (ctx) => {
   });
   const lightPos: number[] = [];
   const lightBorn: number[] = [];
-  BASES.forEach(([lon, lat], i) => {
+  const storePos: number[] = [];
+  baseList.forEach(([lon, lat], i) => {
     const k = 0.0045;
     for (let j = 0; j < 4; j++) {
       const a = j * 1.6 + r();
@@ -194,6 +217,17 @@ const moon: Kind = (ctx) => {
     }
     landers.setMatrixAt(i, place(lon, lat, k * 3, -k * 2.5, 0.0025, 0, [0.0035, 0.005, 0.0035]));
     pads.setMatrixAt(i, place(lon, lat, k * 3, -k * 2.5, 0.0001, 0, [0.009, 0.0002, 0.009]));
+    {
+      // The heat store, buried beside the modules, under its mound.
+      const f = frameAt(lon, lat);
+      const p = f.n
+        .clone()
+        .addScaledVector(f.e, -k * 2.6)
+        .addScaledVector(f.north, k * 1.4)
+        .normalize()
+        .multiplyScalar(1.0015);
+      storePos.push(p.x, p.y, p.z);
+    }
     for (let j = 0; j < 40; j++) {
       const f = frameAt(lon, lat);
       const p = f.n
@@ -207,6 +241,44 @@ const moon: Kind = (ctx) => {
     }
   });
   group.add(modules, towers, landers, pads);
+  // Modules swell into place, towers rise from their feet, the lander sets down on its pad.
+  const moduleGrow = growable(T, modules);
+  // Towers rise from their feet like the rest, and with night fold flat about their feet as their
+  // Sun goes down; one writer does both, so neither undoes the other.
+  const towerAt = Array.from({ length: nBases * 3 }, (_, i) => {
+    towers.getMatrixAt(i, mat4);
+    const at = { p: new T.Vector3(), q: new T.Quaternion(), s: new T.Vector3() };
+    mat4.decompose(at.p, at.q, at.s);
+    return at;
+  });
+  const towerState = new Float32Array(nBases * 3 * 2).fill(-1);
+  const tFoot = new T.Vector3();
+  const tSize = new T.Vector3();
+  const tQ = new T.Quaternion();
+  const tFold = new T.Quaternion();
+  const tUp = new T.Vector3();
+  const X = new T.Vector3(1, 0, 0);
+  const setTower = (i: number, k: number, fold: number) => {
+    // The state is float32: compare in float32, or every frame would rewrite every tower.
+    if (towerState[i * 2] === Math.fround(k) && towerState[i * 2 + 1] === Math.fround(fold)) return;
+    towerState[i * 2] = k;
+    towerState[i * 2 + 1] = fold;
+    const at = towerAt[i] as (typeof towerAt)[number];
+    const spread = Math.max(1e-4, Math.min(1, k * 2.5));
+    tSize.set(at.s.x * spread, at.s.y * Math.max(k, 1e-4), at.s.z * spread);
+    // Down to the foot, then up the folded panel's own length: it turns about its bottom edge,
+    // stopping a little short of flat so it never sits in the ground.
+    tFoot
+      .set(0, -0.5 * at.s.y, 0)
+      .applyQuaternion(at.q)
+      .add(at.p);
+    tQ.copy(at.q).multiply(tFold.setFromAxisAngle(X, fold * 1.43));
+    tFoot.add(tUp.set(0, 0.5 * tSize.y, 0).applyQuaternion(tQ));
+    towers.setMatrixAt(i, mat4.compose(tFoot, tQ, tSize));
+    towers.instanceMatrix.needsUpdate = true;
+  };
+  const landerGrow = growable(T, landers, -0.5);
+  const padGrow = growable(T, pads);
   const lights = makeDots(ctx, {
     positions: lightPos,
     born: lightBorn,
@@ -220,15 +292,36 @@ const moon: Kind = (ctx) => {
     night: sunWorld,
   });
   group.add(lights.points);
+  // Each base's heat store, glowing through its mound once its Sun has set (with night only).
+  const stores = makeDots(ctx, {
+    positions: storePos,
+    born: new Float32Array(nBases),
+    colour: "#ff6a1a",
+    colourB: "#ffb060",
+    size: 0.0045,
+    minPx: 2.5,
+    maxPx: 12,
+    gain: 2.2,
+    twinkle: 0.15,
+  });
+  for (let i = 0; i < nBases; i++) stores.setOn(i, 0);
+  stores.points.visible = night;
+  group.add(stores.points);
+  /** Each base's ground, for the height of its Sun. */
+  const baseN = baseList.map(([lon, lat]) => ll(T, lon, lat));
 
   // --- Mines and their rovers --------------------------------------------------------------------
   const roverPos: number[] = [];
   const roverBorn: number[] = [];
+  /** Each rover's mine frame (normal, east, north), its loop's radius, phase and speed. */
+  const roverWay: { f: ReturnType<typeof frameAt>; d: number; a: number; w: number }[] = [];
   MINES.forEach(([lon, lat], i) => {
     const f = frameAt(lon, lat);
     for (let j = 0; j < 30; j++) {
       const a = r() * Math.PI * 2;
       const d = 0.01 + r() * 0.03;
+      // A haul road round the pit, a few minutes a lap, some running each way.
+      roverWay.push({ f, d, a, w: (0.012 + r() * 0.02) * (r() < 0.5 ? -1 : 1) });
       const p = f.n
         .clone()
         .addScaledVector(f.e, Math.cos(a) * d)
@@ -295,7 +388,7 @@ const moon: Kind = (ctx) => {
     },
   });
   for (let i = 0; i < DOMES; i++) {
-    const [lon, lat] = BASES[i % nBases] as [number, number];
+    const [lon, lat] = baseList[i % nBases] as [number, number];
     const k = 0.0045;
     const a = 4.2 + Math.floor(i / nBases) * 1.4;
     const rad = 0.0055;
@@ -313,6 +406,8 @@ const moon: Kind = (ctx) => {
     );
   }
   group.add(domeMesh, gardenMesh);
+  const domeGrow = growable(T, domeMesh);
+  const gardenGrow = growable(T, gardenMesh);
 
   // --- The mass driver ---------------------------------------------------------------------------
   const dA = ll(T, 19, 7, 1.004);
@@ -381,6 +476,8 @@ const moon: Kind = (ctx) => {
     );
   }
   teleGroup.add(dish, dishRing, smallDishes);
+  const smallGrow = growable(T, smallDishes, -0.5);
+  const ringGrow = grower(dishRing);
   const relayDots = makeDots(ctx, {
     positions: new Float32Array(6),
     colour: "#dff6ff",
@@ -399,27 +496,92 @@ const moon: Kind = (ctx) => {
   teleGroup.add(relayDots.points, relayLinks.mesh);
   const relayAttr = relayDots.points.geometry.getAttribute("position") as THREE.BufferAttribute;
   const dishTop = ll(T, ...DISH, 1.01);
-  const poleBase = ll(T, ...(BASES[0] as [number, number]), 1.01);
+  const poleBase = ll(T, ...first, 1.01);
   const relay = [new T.Vector3(), new T.Vector3()];
+  const relayPts = [
+    [relay[0] as THREE.Vector3, dishTop],
+    [relay[1] as THREE.Vector3, dishTop],
+    [relay[0] as THREE.Vector3, poleBase],
+    [relay[1] as THREE.Vector3, poleBase],
+  ];
+
+  // --- Landers coming and going from the first base ---------------------------------------------
+  const padUp = ll(T, ...first, 1.003);
+  const hop = (seed: number, out: boolean) => {
+    const f = makeFlow(ctx, {
+      count: 90,
+      colour: "#fff2d8",
+      colourB: accent,
+      size: 0.004,
+      minPx: 1.6,
+      maxPx: 5,
+      rate: 0.018,
+      width: 0.004,
+      seed,
+      packets: 3,
+      gain: 1.6,
+      accel: out ? 1.6 : 0.6,
+    });
+    // Up to a parking orbit toward the Earth, or back down from it.
+    const high = padUp
+      .clone()
+      .multiplyScalar(1.35)
+      .add(new T.Vector3(0.18, 0, 0.12));
+    f.from.copy(out ? padUp : high);
+    f.to.copy(out ? high : padUp);
+    f.bend.copy(padUp).multiplyScalar(0.12);
+    group.add(f.points);
+    return f;
+  };
+  const landersOut = hop(91, true);
+  const landersIn = hop(92, false);
 
   // --- Camera: over the first outpost, out to the whole Moon -------------------------------------
   const azel = (v: THREE.Vector3): [number, number] => {
     const u = v.clone().normalize();
     return [Math.atan2(u.z, u.x), Math.asin(u.y)];
   };
-  const base0 = toWorld(ll(T, ...(BASES[0] as [number, number]), 1.0));
-  const [az0, el0] = azel(new T.Vector3(-0.92, 0.26, 0.2));
-  const [az1, el1] = azel(new T.Vector3(-0.85, 0.36, 0.3));
-  const endDir = toWorld(ll(T, telescopes ? 150 : 38, -32));
-  const [az3, el3] = azel(endDir);
-  const midDir = toWorld(ll(T, telescopes ? 100 : 30, -50));
-  const [az2, el2] = azel(midDir);
-  const shots: Shot[] = [
-    { at: 0, d: 0.09, az: az0, el: el0, target: [base0.x, base0.y, base0.z] },
-    { at: 0.3, d: 0.75, az: az1, el: el1, target: [0, 0.88, 0] },
-    { at: 0.65, d: 3.2, az: az2, el: el2, target: [0, 0.1, 0] },
-    { at: 1, d: 4.3, az: az3, el: el3, target: [0, 0, 0] },
-  ];
+  const base0 = toWorld(ll(T, ...first, 1.0));
+  const T0: [number, number, number] = [base0.x, base0.y, base0.z];
+  let shots: Shot[];
+  if (night) {
+    // Low over the first base from the south, the setting Sun to the west and the night coming
+    // in from the east, across the frame; then up and out until the terminator crosses the disc,
+    // the lit crescent to the west and the dark side's bases glowing.
+    const f = frameAt(...first);
+    const e0 = toWorld(f.e);
+    const n0 = toWorld(f.north);
+    const up = new T.Vector3(0, 1, 0);
+    const [a0, b0] = azel(
+      up.clone().multiplyScalar(0.3).addScaledVector(n0, -0.85).addScaledVector(e0, 0.12),
+    );
+    const [a1, b1] = azel(
+      up.clone().multiplyScalar(0.8).addScaledVector(n0, -0.55).addScaledVector(e0, 0.1),
+    );
+    const [a2, b2] = azel(toWorld(ll(T, 8, -4)));
+    const [a3, b3] = azel(toWorld(ll(T, -10, -15)));
+    const mid = base0.clone().multiplyScalar(0.35);
+    shots = [
+      { at: 0, d: 0.1, az: a0, el: b0, target: T0 },
+      { at: 0.34, d: 0.7, az: a1, el: b1, target: T0 },
+      { at: 0.65, d: 2.6, az: a2, el: b2, target: [mid.x, mid.y, mid.z] },
+      { at: 1, d: 4.3, az: a3, el: b3, target: [0, 0, 0] },
+    ];
+  } else {
+    const [az0, el0] = azel(new T.Vector3(-0.92, 0.26, 0.2));
+    const [az1, el1] = azel(new T.Vector3(-0.85, 0.36, 0.3));
+    const endDir = toWorld(ll(T, telescopes ? 150 : 38, -32));
+    const [az3, el3] = azel(endDir);
+    const midDir = toWorld(ll(T, telescopes ? 100 : 30, -50));
+    const [az2, el2] = azel(midDir);
+    shots = [
+      { at: 0, d: 0.09, az: az0, el: el0, target: T0 },
+      { at: 0.3, d: 0.75, az: az1, el: el1, target: [0, 0.88, 0] },
+      { at: 0.65, d: 3.2, az: az2, el: el2, target: [0, 0.1, 0] },
+      { at: 1, d: 4.3, az: az3, el: el3, target: [0, 0, 0] },
+    ];
+  }
+  const az0 = (shots[0] as Shot).az;
   for (const k of shots) {
     while (k.az - az0 > Math.PI) k.az -= Math.PI * 2;
     while (az0 - k.az > Math.PI) k.az += Math.PI * 2;
@@ -427,12 +589,23 @@ const moon: Kind = (ctx) => {
   const pose = shotPath(T, shots);
 
   const size = new T.Vector2();
+  const rv = new T.Vector3();
   const sites = MINES.map(([lon, lat]) => ll(T, lon, lat));
   return {
     view: pose(0),
     beats: storyBeats(ctx),
     pose,
     update(time, _dt, p) {
+      if (night) {
+        // The Sun moves west across the sky; the world, the Earth's phase, the night lights and
+        // the lamp all follow it.
+        const lon = (nightSunLon(p) * Math.PI) / 180;
+        const lat = (NIGHT_SUN_LAT * Math.PI) / 180;
+        sunLocal.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon));
+        sunWorld.copy(sunLocal).applyQuaternion(group.quaternion);
+        sunPos.copy(sunWorld).multiplyScalar(1e5);
+        light.sun.position.copy(sunWorld).multiplyScalar(10);
+      }
       placeEarth();
       world.update(time, camera);
       earth.update(time * 0.3, camera);
@@ -440,35 +613,80 @@ const moon: Kind = (ctx) => {
       const dist = camera.position.length();
       world.uniforms.uBump.value = 1 - ramp(dist, 1.3, 2.6);
       const g = (first: number) => grow(p, first);
-      // Bases, the pole first.
-      const nb = Math.max(1, Math.round(nBases * bases * g(1 / (nBases * Math.max(bases, 0.05)))));
-      modules.count = nb * 4;
-      towers.count = nb * 3;
-      landers.count = pads.count = nb;
-      lights.built.value = nb / nBases;
+      // Bases in their order (the pole first, or with night the near side's low latitudes): the
+      // first is there from the start, each next one goes up over its share of the story, pad and
+      // modules first, then towers, then its lander.
+      const nb = Math.max(1, nBases * bases * g(1 / (nBases * Math.max(bases, 0.05))));
+      for (let i = 0; i < nBases; i++) {
+        const k = nb - i;
+        padGrow.set(i, ramp(k, 0, 0.35));
+        for (let j = 0; j < 4; j++)
+          moduleGrow.set(i * 4 + j, ramp(k, 0.1 + j * 0.08, 0.45 + j * 0.08));
+        // With night: the height of this base's Sun, degrees. Mirrors fold flat from 7 degrees
+        // to 1.5; the store glows once the Sun is down.
+        const sunUp = night
+          ? (Math.asin(Math.max(-1, Math.min(1, (baseN[i] as THREE.Vector3).dot(sunLocal)))) *
+              180) /
+            Math.PI
+          : 90;
+        const fold = night ? 1 - ramp(sunUp, 1.5, 7) : 0;
+        for (let j = 0; j < 3; j++)
+          setTower(i * 3 + j, ramp(k, 0.4 + j * 0.1, 0.75 + j * 0.1), fold);
+        landerGrow.set(i, ramp(k, 0.75, 1));
+        if (night) stores.setOn(i, ramp(k, 0.3, 0.8) * (1 - ramp(sunUp, -5, 0)));
+      }
+      if (night) {
+        stores.update(time, px);
+        // The mirrors' gold dims as the Sun leaves them.
+        const sunUp0 =
+          (Math.asin(Math.max(-1, Math.min(1, (baseN[0] as THREE.Vector3).dot(sunLocal)))) * 180) /
+          Math.PI;
+        m.film.emissiveIntensity = 0.12 + 0.43 * ramp(sunUp0, -2, 8);
+      }
+      lights.built.value = (nb - 0.5) / nBases;
       lights.update(time, px);
-      // Mines grow wider as they are worked.
-      const mineShare = mines * g(1 / (MINES.length * Math.max(mines, 0.05)));
-      const nm = Math.round(MINES.length * mineShare);
+      // Mines open one by one and grow wider as they are worked.
+      const nm = MINES.length * mines * g(1 / (MINES.length * Math.max(mines, 0.05)));
       sites.forEach((d, i) => {
-        const on = i < nm ? 1 : 0;
+        const on = ramp(nm - i, 0, 1);
         const age = ramp(p, i / MINES.length - 0.1, i / MINES.length + 0.5);
         world.site(i, d, on * (0.012 + 0.03 * age), on * (0.5 + 0.5 * age));
       });
-      rovers.built.value = nm / MINES.length;
+      rovers.built.value = (nm - 0.3) / MINES.length;
       furnaces.built.value = nm / MINES.length;
       furnaces.update(time, px);
+      for (let i = 0; i < roverWay.length; i++) {
+        const w = roverWay[i] as (typeof roverWay)[number];
+        const a = w.a + time * w.w;
+        rv.copy(w.f.n)
+          .addScaledVector(w.f.e, Math.cos(a) * w.d)
+          .addScaledVector(w.f.north, Math.sin(a) * w.d)
+          .normalize()
+          .multiplyScalar(1.002);
+        rovers.move(i, rv.x, rv.y, rv.z);
+      }
       rovers.update(time, px);
-      const nd = domes > 0 ? Math.round(DOMES * domes * g(1 / (DOMES * domes))) : 0;
-      domeMesh.count = gardenMesh.count = nd;
+      const nd = domes > 0 ? DOMES * domes * g(1 / (DOMES * domes)) : 0;
+      for (let i = 0; i < DOMES; i++) {
+        gardenGrow.set(i, ramp(nd - i, 0, 0.5));
+        domeGrow.set(i, ramp(nd - i, 0.3, 1));
+      }
+      // Landers fly once the first base has a few neighbours, more of them as it grows.
+      const traffic = ramp(p, 0.15, 0.4);
+      for (const f of [landersOut, landersIn]) {
+        f.on.value = traffic;
+        f.share.value = 0.35 + 0.65 * ramp(p, 0.3, 1);
+        f.update(time, px);
+      }
       // The driver: its coils laid one by one, then the slugs fly.
       rig.laid(ramp(p, 0.15, 0.55));
       rig.firing(ramp(p, 0.5, 0.65));
       rig.update(time, px);
       // The dish and its relays.
+      ringGrow(ramp(p, 0.12, 0.3));
       dish.visible = p > 0.2;
       dish.scale.setScalar(0.06 * ramp(p, 0.2, 0.45) + 1e-4);
-      smallDishes.count = Math.round(6 * ramp(p, 0.3, 0.7));
+      for (let i = 0; i < 6; i++) smallGrow.set(i, ramp(p, 0.3 + i * 0.06, 0.42 + i * 0.06));
       for (let i = 0; i < 2; i++) {
         const th = time * 0.05 + i * Math.PI;
         relay[i]?.set(-Math.cos(th) * 1.8, Math.sin(th) * 1.8, 0.4);
@@ -477,10 +695,7 @@ const moon: Kind = (ctx) => {
       relayAttr.needsUpdate = true;
       relayDots.built.value = ramp(p, 0.35, 0.5);
       relayDots.update(time, px);
-      relayLinks.set(0, [relay[0] as THREE.Vector3, dishTop]);
-      relayLinks.set(1, [relay[1] as THREE.Vector3, dishTop]);
-      relayLinks.set(2, [relay[0] as THREE.Vector3, poleBase]);
-      relayLinks.set(3, [relay[1] as THREE.Vector3, poleBase]);
+      for (let i = 0; i < 4; i++) relayLinks.set(i, relayPts[i] as THREE.Vector3[]);
       relayLinks.built.value = ramp(p, 0.45, 0.8);
       relayLinks.update(time);
     },
@@ -488,7 +703,8 @@ const moon: Kind = (ctx) => {
       sky.dispose();
       world.dispose();
       earth.dispose();
-      for (const x of [lights, rovers, furnaces, relayDots]) x.dispose();
+      for (const x of [lights, stores, rovers, furnaces, relayDots, landersOut, landersIn])
+        x.dispose();
       rig.dispose();
       relayLinks.dispose();
       bag.dispose();

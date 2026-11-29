@@ -208,3 +208,64 @@ export function makeRocket(ctx: KindContext, s: Shapes, m: Materials): THREE.Gro
   g.add(part(T, s.box, m.dark, [0, 0.1, 0], [0.012, 0.12, 0.24]));
   return g;
 }
+
+/** Instances that grow in one at a time. */
+export interface Growing {
+  /** Instance i at share k of its size, 0 to 1 (0 hides it). */
+  set(i: number, k: number): void;
+}
+
+/**
+ * Lets an InstancedMesh's instances grow in one by one, each from nothing to the size it was set
+ * at, rather than popping in as a count passes them. Call it once every matrix is set. With
+ * `foot` (the local height of an instance's base, -0.5 for the unit box and cylinder) an instance
+ * rises from its base, its footprint spreading first, as a building goes up; without it, it swells
+ * from its centre. It writes to the GPU only for instances whose share changed, and keeps the drawn
+ * count to the last instance showing.
+ */
+export function growable(T: typeof THREE, mesh: THREE.InstancedMesh, foot?: number): Growing {
+  const n = mesh.count;
+  const pos: THREE.Vector3[] = [];
+  const rot: THREE.Quaternion[] = [];
+  const size: THREE.Vector3[] = [];
+  const m = new T.Matrix4();
+  for (let i = 0; i < n; i++) {
+    mesh.getMatrixAt(i, m);
+    const p = new T.Vector3();
+    const q = new T.Quaternion();
+    const s = new T.Vector3();
+    m.decompose(p, q, s);
+    pos.push(p);
+    rot.push(q);
+    size.push(s);
+  }
+  const share = new Float32Array(n).fill(1);
+  const p = new T.Vector3();
+  const s = new T.Vector3();
+  const lift = new T.Vector3();
+  let count = n;
+  return {
+    set(i, k) {
+      if (i < 0 || i >= n) return;
+      // Shares are kept in float32: compare in float32, or every call would rewrite the matrix.
+      const kk = Math.fround(Math.min(1, Math.max(0, k)));
+      if (kk === share[i]) return;
+      share[i] = kk;
+      const g = Math.max(kk, 1e-4);
+      const base = size[i] as THREE.Vector3;
+      p.copy(pos[i] as THREE.Vector3);
+      if (foot === undefined) s.copy(base).multiplyScalar(g);
+      else {
+        const spread = Math.max(1e-4, Math.min(1, kk * 2.5));
+        s.set(base.x * spread, base.y * g, base.z * spread);
+        lift.set(0, foot * base.y * (1 - g), 0).applyQuaternion(rot[i] as THREE.Quaternion);
+        p.add(lift);
+      }
+      mesh.setMatrixAt(i, m.compose(p, rot[i] as THREE.Quaternion, s));
+      mesh.instanceMatrix.needsUpdate = true;
+      if (kk > 0 && i >= count) count = i + 1;
+      while (count > 0 && (share[count - 1] as number) <= 0) count--;
+      mesh.count = count;
+    },
+  };
+}

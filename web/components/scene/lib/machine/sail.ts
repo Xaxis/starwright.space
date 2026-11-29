@@ -6,13 +6,19 @@
  */
 import type * as THREE from "three";
 import { type Kit, type Model, ramp } from "./kit.ts";
+import ribbon from "./ribbon.ts";
+import { belt, laserLink } from "./sails.ts";
 
 const SPAN = 6;
 
 const FILM = "#cdd2da";
 
 export default function sail(kit: Kit): Model {
+  // A glass ribbon drawn in space shares the sail's place in the data, not its film.
+  if (kit.act === "ribbon") return ribbon(kit);
   const { T, m } = kit;
+  // Foil freight: the sail is a sheet of metal, brushed and seamed, not ripstop film.
+  const foil = kit.act === "freight";
   const root = new T.Group();
   const tilt = kit.group(root, [0, 0, 0], [0.55, 0, 0.2]);
   const disc = kit.group(tilt);
@@ -26,12 +32,23 @@ export default function sail(kit: Kit): Model {
   kit.mesh(new T.SphereGeometry(0.05, 10, 8), m.accent, bus, [0, 0.25, 0]);
   const cells = kit.std({ color: "#13244a", metalness: 0.4, roughness: 0.25 });
   kit.mesh(kit.box(0.6, 0.03, 0.3, 0.01), cells, bus, [0, -0.6, 0]);
-  kit.part(bus, [0, -1.4, 0], [0, 0.8, 0], 0);
+  kit.part(bus, [0, -0.8, 0], [0, 0.8, 0], 0);
 
   // Ripstop film: a faint grid of seams on bright metal.
   const grid = kit.canvas(256, 256, (g) => {
     g.fillStyle = "#f2f4f7";
     g.fillRect(0, 0, 256, 256);
+    if (foil) {
+      // Brushed metal: fine streaks one way, and the seams where the sheets were joined.
+      for (let i = 0; i < 700; i++) {
+        const v = 200 + Math.floor(kit.rand() * 55);
+        g.fillStyle = `rgba(${v},${v},${v + 4},0.35)`;
+        g.fillRect(0, kit.rand() * 256, 256, 1);
+      }
+      g.fillStyle = "rgba(90,96,110,0.6)";
+      for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 2);
+      return;
+    }
     g.strokeStyle = "rgba(120,130,150,0.55)";
     g.lineWidth = 1;
     for (let i = 0; i <= 16; i++) {
@@ -43,11 +60,12 @@ export default function sail(kit: Kit): Model {
       g.stroke();
     }
   });
+  const filmColour = new T.Color(foil ? "#e4e7ec" : FILM);
   const film = kit.std({
     map: grid,
-    color: FILM,
+    color: filmColour,
     metalness: 1,
-    roughness: 0.38,
+    roughness: foil ? 0.26 : 0.38,
     side: T.DoubleSide,
     envMapIntensity: 1,
   });
@@ -116,8 +134,15 @@ export default function sail(kit: Kit): Model {
     });
   };
 
-  // Booms, their tips lit, telescoping out with the film.
+  // Booms, their tips lit, telescoping out with the film. The tips blink slowly together, as
+  // navigation lights do, so a sail at rest still shows its span.
   const booms: THREE.Group[] = [];
+  const beacon = kit.std({
+    color: "#111111",
+    emissive: kit.accent,
+    emissiveIntensity: 3,
+    roughness: 0.4,
+  });
   for (let k = 0; k < 4; k++) {
     const a = Math.PI / 4 + (k * Math.PI) / 2;
     const b = kit.group(disc, [0, 0.02, 0], [0, -a, 0]);
@@ -126,7 +151,7 @@ export default function sail(kit: Kit): Model {
       .rotateZ(Math.PI / 2)
       .translate(0.5, 0, 0);
     kit.mesh(rod, m.alu, b);
-    const tip = kit.mesh(new T.SphereGeometry(0.06, 10, 8), m.accent, b, [1, 0, 0]);
+    const tip = kit.mesh(new T.SphereGeometry(0.06, 10, 8), beacon, b, [1, 0, 0]);
     tip.userData.noGhost = true;
     booms.push(b);
     const dock = kit.mesh(
@@ -136,8 +161,10 @@ export default function sail(kit: Kit): Model {
       [Math.cos(a) * 0.45, 0.02, Math.sin(a) * 0.45],
       [0, -a, 0],
     );
-    kit.part(dock, [Math.cos(a) * 1.4, 0.4, Math.sin(a) * 1.4], [0, 1, 0], 1 + k * 0.3);
+    kit.part(dock, [Math.cos(a) * 0.95, 0.3, Math.sin(a) * 0.95], [0, 1, 0], 1 + k * 0.3);
   }
+  // The acts' extras: the asteroid belt the foil sails in from, or the laser link a collector answers.
+  const extra = foil ? belt(kit, root) : kit.act === "glint" ? laserLink(kit, root, tilt) : null;
   const deploy = { u: -1 };
   const unfurl = (u: number) => {
     if (u === deploy.u) return;
@@ -154,7 +181,8 @@ export default function sail(kit: Kit): Model {
   return {
     root,
     size: SPAN * 0.95,
-    start: 2,
+    // Furled, it is the craft and its stowed booms; the film's reach grows as it unfurls.
+    reach: (p) => Math.max(1.1, SPAN * 0.95 * ramp(p, 0.16, 0.46)),
     centre: [0, 0, 0],
     setting: "space",
     look: [0.85, 0.45],
@@ -168,14 +196,17 @@ export default function sail(kit: Kit): Model {
       height: [-9, 9],
       tumble: 0.35,
     },
-    update(time, _dt, _run, p) {
+    update(time, _dt, run, p) {
       unfurl(ramp(p, 0.16, 0.46));
+      const blink = Math.max(0, Math.sin(time * 1.3)) ** 12;
+      beacon.emissiveIntensity = 3 * kit.fade * (0.3 + 0.7 * run) * (0.55 + 0.9 * blink);
       // A sail is a mirror: hundreds of them catching the Sun would bloom into fog, so the film
       // dulls as the fleet grows.
       const dull = (1 - kit.fade) / 0.6;
-      film.color.set(FILM).multiplyScalar(1 - 0.3 * dull);
-      film.roughness = 0.38 + 0.37 * dull;
+      film.color.copy(filmColour).multiplyScalar(1 - 0.3 * dull);
+      film.roughness = (foil ? 0.26 : 0.38) + 0.37 * dull;
       disc.rotation.y = time * 0.08 * kit.speed + p * 1.4;
+      extra?.update(time, run, p);
     },
   };
 }

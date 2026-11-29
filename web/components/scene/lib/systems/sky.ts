@@ -1,14 +1,17 @@
 /**
  * A sky for scenes on the ground, at the blue hour: deep blue overhead, the Sun's glow low on one
  * side, the pink band and the dusky blue of Earth's shadow on the other, and stars where the air is
- * thin or the night dark. It follows the camera, and it lights the scene: a blurred copy of it is
- * the environment that glass and metal reflect, its colours set the sunlight and the fill, and the
- * ground fades into its horizon in every direction (the same GLSL colours both), so there is no seam.
+ * thin or the night dark, and high cloud drifting slowly across it where there is air, lit gold
+ * toward the Sun and mauve away from it. Under a dimmed Sun (the grey preset) a low deck covers it
+ * from horizon to horizon instead. It follows the camera, and it lights the scene: a blurred copy of
+ * it is the environment that glass and metal reflect, its colours set the sunlight and the fill,
+ * and the ground fades into its horizon in every direction (the same GLSL colours both, without the
+ * cloud), so there is no seam.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
 import { makeEarth, map } from "../bodies.ts";
-import { EQUIRECT, FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
+import { EQUIRECT, FRAG_HEAD, FRAG_TAIL, NOISE, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
 
 export interface SkyPreset {
   zenith: string;
@@ -26,6 +29,10 @@ export interface SkyPreset {
   /** How strong the Sun's glow is in the air, 0 on an airless world. */
   glow: number;
   stars: number;
+  /** How much high cloud drifts across the sky, 0 (airless, or indoors) to 1. */
+  clouds: number;
+  /** A low overcast deck over the whole sky, 0 (none, the default) to 1. */
+  deck?: number;
   /** Strength of direct sunlight and of the sky's fill. */
   light: number;
   fill: number;
@@ -47,6 +54,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.06,
     glow: 1,
     stars: 0.35,
+    clouds: 0.45,
     light: 1.9,
     fill: 1.0,
     fog: 26,
@@ -63,6 +71,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.08,
     glow: 1,
     stars: 0.25,
+    clouds: 0.7,
     light: 2.0,
     fill: 1.0,
     fog: 26,
@@ -79,6 +88,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.07,
     glow: 0.9,
     stars: 0.3,
+    clouds: 0.8,
     light: 1.9,
     fill: 1.0,
     fog: 24,
@@ -95,6 +105,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.05,
     glow: 0.9,
     stars: 0.4,
+    clouds: 0.6,
     light: 1.7,
     fill: 1.1,
     fog: 28,
@@ -111,6 +122,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.2,
     glow: 0,
     stars: 1,
+    clouds: 0,
     light: 2.3,
     fill: 0.15,
     fog: 90,
@@ -127,6 +139,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.5,
     glow: 0.15,
     stars: 0.35,
+    clouds: 0.35,
     light: 0.45,
     fill: 0.6,
     fog: 22,
@@ -143,6 +156,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.7,
     glow: 0.2,
     stars: 0,
+    clouds: 0,
     light: 1.6,
     fill: 0.9,
     fog: 9,
@@ -159,6 +173,7 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 1.1,
     glow: 0.3,
     stars: 0,
+    clouds: 0,
     light: 1.4,
     fill: 1.0,
     fog: 7,
@@ -175,11 +190,35 @@ export const SKIES: Record<string, SkyPreset> = {
     sunEl: 0.6,
     glow: 0.1,
     stars: 0.8,
+    clouds: 0.3,
     light: 0.4,
     fill: 0.5,
     fog: 30,
     fogMin: 6000,
   },
+};
+
+/**
+ * The sky when ash or soot high in the air dims the Sun for years: a low grey deck, the Sun a pale
+ * smudge behind it, weak direct light and a flat fill. Any setting with air can take it.
+ */
+export const GREY_SKY: SkyPreset = {
+  zenith: "#2c2e32",
+  sunward: "#5a554c",
+  anti: "#3f4044",
+  belt: "#45434a",
+  ground: "#101010",
+  sun: "#b8b0a0",
+  sunAz: 1.75,
+  sunEl: 0.3,
+  glow: 0.35,
+  stars: 0,
+  clouds: 0,
+  deck: 1,
+  light: 0.45,
+  fill: 2.0,
+  fog: 12,
+  fogMin: 2500,
 };
 
 /** The sky's colour in a direction; the dome and the ground's haze both call it. */
@@ -196,7 +235,7 @@ vec3 horizonAt(vec3 d) {
   vec2 a = normalize(d.xz + 1e-6);
   vec2 s = normalize(uSunDir.xz + 1e-6);
   float toward = 0.5 + 0.5 * dot(a, s);
-  return mix(cAnti, cSunward, pow(toward, 2.2));
+  return mix(cAnti, cSunward, pow(max(toward, 0.0), 2.2));
 }
 vec3 skyColour(vec3 d) {
   float h = d.y;
@@ -208,7 +247,7 @@ vec3 skyColour(vec3 d) {
   // The belt of Venus: a pink band a few degrees up, opposite the Sun.
   c = mix(c, cBelt, away * smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.08, 0.3, h)) * 0.75);
   float sd = max(dot(d, uSunDir), 0.0);
-  c += cSun * uGlow * (pow(sd, 16.0) * 0.8 + pow(sd, 4.0) * 0.25) * (1.0 - smoothstep(0.0, 0.6, h) * 0.6);
+  c += cSun * uGlow * (pow(max(sd, 0.0), 16.0) * 0.8 + pow(max(sd, 0.0), 4.0) * 0.25) * (1.0 - smoothstep(0.0, 0.6, h) * 0.6);
   c = mix(c, cGround, smoothstep(0.0, -0.06, h));
   return c;
 }
@@ -221,25 +260,58 @@ export interface Sky {
   sunDir: THREE.Vector3;
   /** The uniforms SKY_GLSL reads, to share with other materials. */
   uniforms: Record<string, { value: unknown }>;
-  /** Keep the dome around the camera, sized to sit inside the far plane. */
-  update(camera: THREE.PerspectiveCamera): void;
+  /** Keep the dome around the camera, sized to sit inside the far plane; time drifts the cloud. */
+  update(camera: THREE.PerspectiveCamera, time?: number): void;
   dispose(): void;
 }
 
 const SKY_FRAG = /* glsl */ `
 ${FRAG_HEAD}
 uniform float uStars;
+uniform float uClouds;
+uniform float uDeck;
+uniform float uTime;
 uniform sampler2D uStarMap;
 varying vec3 vDir;
 ${SKY_GLSL}
 ${EQUIRECT}
+${NOISE}
+float cloudNoise(vec3 p) {
+  return vnoise(p) * 0.55 + vnoise(p * 2.1 + 7.3) * 0.3 + vnoise(p * 4.3 + 3.1) * 0.15;
+}
 void main() {
   vec3 d = normalize(vDir);
   vec3 c = skyColour(d);
   float sd = max(dot(d, uSunDir), 0.0);
-  c += cSun * smoothstep(0.9996, 0.99985, sd) * 30.0;
+  // The Sun's disc, or behind a deck only a pale smudge where it is.
+  c += cSun * (smoothstep(0.9996, 0.99985, sd) * 30.0 * (1.0 - uDeck) + pow(max(sd, 0.0), 300.0) * 0.5 * uDeck);
   vec3 st = texture2D(uStarMap, equirect(d)).rgb;
-  c += st * st * uStars * smoothstep(0.02, 0.35, d.y);
+  float veil = 0.0;
+  if (uClouds > 0.0 && d.y > 0.02) {
+    // Cirrus on a plane high above, streaked along the wind, drifting and slowly changing shape.
+    vec2 q = d.xz / (d.y + 0.05) + vec2(0.012, 0.004) * uTime;
+    float body = cloudNoise(vec3(q.x * 0.5, q.y * 1.4, uTime * 0.004));
+    float wisp = cloudNoise(vec3(q.x * 1.6, q.y * 5.0, 4.0 + uTime * 0.006));
+    veil = smoothstep(0.5, 0.82, body * 0.75 + wisp * 0.4) * smoothstep(0.02, 0.16, d.y) * uClouds;
+    // Lit from below by the low Sun: gold toward it, the belt's mauve away from it, dim overhead.
+    vec2 a = normalize(d.xz + 1e-6);
+    vec2 s = normalize(uSunDir.xz + 1e-6);
+    float toward = pow(clamp(0.5 + 0.5 * dot(a, s), 0.0, 1.0), 3.0);
+    vec3 lit = mix(cBelt * 1.1, cSun * 0.9 + cSunward * 0.3, toward) * uGlow + cZenith * 0.6;
+    lit = mix(lit, cZenith * 1.8 + cBelt * 0.2, smoothstep(0.2, 0.8, d.y));
+    c = mix(c, lit, veil * 0.75);
+  }
+  if (uDeck > 0.0 && d.y > 0.0) {
+    // A low deck from horizon to horizon: its underside in lumps of darker and paler grey,
+    // drifting downwind and slowly changing shape, brighter where the Sun is above it. It thins
+    // into the haze at the horizon, where the ground's fog meets it.
+    vec2 q = d.xz / (d.y + 0.04) * 0.4 + vec2(0.006, 0.0025) * uTime;
+    float m = cloudNoise(vec3(q, uTime * 0.01)) * 0.75 + cloudNoise(vec3(q * 3.1 + 5.0, uTime * 0.02)) * 0.25;
+    vec3 under = mix(cZenith * 0.75, cAnti * 1.15, smoothstep(0.35, 0.7, m));
+    under += cSun * uGlow * pow(max(sd, 0.0), 6.0) * 0.3;
+    c = mix(c, under, uDeck * smoothstep(0.0, 0.14, d.y));
+  }
+  c += st * st * uStars * smoothstep(0.02, 0.35, d.y) * (1.0 - veil);
   gl_FragColor = vec4(c, 1.0);
   ${FRAG_TAIL}
 }`;
@@ -271,12 +343,16 @@ export function makeGroundSky(ctx: KindContext, preset: SkyPreset): Sky {
     uSunDir: { value: sunDir },
     uGlow: { value: preset.glow },
   };
+  const uTime = { value: 0 };
   const mat = new T.ShaderMaterial({
     vertexShader: SKY_VERT,
     fragmentShader: SKY_FRAG,
     uniforms: {
       ...uniforms,
       uStars: { value: preset.stars },
+      uClouds: { value: preset.clouds },
+      uDeck: { value: preset.deck ?? 0 },
+      uTime,
       uStarMap: { value: map(ctx, "stars.jpg") },
     },
     side: T.BackSide,
@@ -290,8 +366,9 @@ export function makeGroundSky(ctx: KindContext, preset: SkyPreset): Sky {
     preset,
     sunDir,
     uniforms,
-    update(camera) {
+    update(camera, time = 0) {
       mesh.position.copy(camera.position);
+      uTime.value = time;
       // The engine sets near to 0.002 of the camera's distance and far to a million times near.
       mesh.scale.setScalar(camera.near * 3e5);
     },

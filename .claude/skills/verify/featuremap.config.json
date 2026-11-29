@@ -163,6 +163,20 @@
     },
     {
       "kind": "cli",
+      "label": "motion",
+      "entry": "tools/motion.ts",
+      "reach": "heavy node tools/motion.ts URL... [--steps 40]",
+      "area": "tools"
+    },
+    {
+      "kind": "cli",
+      "label": "layout",
+      "entry": "tools/layout.ts",
+      "reach": "heavy node tools/layout.ts BASE PATH... [--widths 360,1280]",
+      "area": "tools"
+    },
+    {
+      "kind": "cli",
       "label": "og",
       "entry": "tools/og.ts",
       "reach": "heavy node tools/og.ts http://localhost:4527",

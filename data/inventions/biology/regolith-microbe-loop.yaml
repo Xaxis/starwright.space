@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: habitat
   focus: A base habitat whose waste, plants and a regolith reactor trade water, gas and metal in one loop.
-  params: { type: dome, spin: 0.2, green: 0.6 }
+  params: { type: dome, spin: 0.2, green: 0.6, loops: true }

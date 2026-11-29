@@ -45,4 +45,4 @@ inventions: [reef-canopy]
 scene:
   kind: globe
   focus: Tropical coasts and their reefs, the bleached white turning back to colour.
-  params: { look: coasts, green: 0.5 }
+  params: { look: coasts, reefs: 0.7 }

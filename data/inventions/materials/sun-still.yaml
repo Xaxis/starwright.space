@@ -21,15 +21,15 @@ principle: >-
   the vacuum is free and the light is free; the only consumable is the regolith. The silicon monoxide band disproportionates into silicon and silica, a
   feed for glass and for solar grade silicon.
 buildsOn:
-  - text: The Pidgeon process, which smelts magnesium by thermal reduction of dolomite in a vacuum, the metal leaving as vapour and depositing as crystals.
-    url: https://en.wikipedia.org/wiki/Pidgeon_process
+  - text: The Pidgeon process, which smelts magnesium by thermal reduction of dolomite in a vacuum, the metal leaving as vapour and condensing as a pure solid crown.
+    url: https://www.nature.com/articles/srep46512
     year: 1941
   - text: ESA and the University of Glasgow's extraction of essentially all the oxygen from regolith simulant, the yield the Still must approach without salt.
     url: https://www.esa.int/ESA_Multimedia/Images/2019/10/Oxygen_and_metal_from_lunar_regolith
     year: 2019
   - text: Skull melting, in which a melt is held in a crust of its own frozen material, as used to make cubic zirconia.
-    url: https://en.wikipedia.org/wiki/Skull_crucible
-    year: 1970
+    url: https://www.gia.edu/gems-gemology/spring-1981-cubic-zirconia-nassau
+    year: 1972
   - text: NASA's 1980 lunar factory study and its chemical processing chain for a seed.
     url: https://ntrs.nasa.gov/api/citations/19830007081/downloads/19830007081.pdf
     year: 1980
@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: reactor
   focus: A crucible of glowing rock under a mirror field, its vapours condensing in coloured bands on the dome.
-  params: { type: thermal, glow: 0.9 }
+  params: { type: thermal, glow: 0.9, world: moon, vessel: crucible }

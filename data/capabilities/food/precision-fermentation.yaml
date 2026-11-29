@@ -42,4 +42,4 @@ inventions: [complete-protein-brewery]
 scene:
   kind: field
   focus: Rows of fermentation tanks, protein brewing inside, where pasture used to be.
-  params: { unit: tank, count: 400, terrain: plain }
+  params: { unit: tank, count: 400, terrain: plain, replaces: pasture }

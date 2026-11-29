@@ -320,8 +320,11 @@ const replicator: Kind = (ctx) => {
   }
   const frame = crowd(pos);
   const final = frame(N);
-  /** The story's clock in generations: the seed's first copy under way at 0, all built at 1. */
-  const gens = (p: number) => mix(0.18, G + 0.05, p);
+  /**
+   * The story's clock in generations: the seed's first copy under way at 0, all built and lit at 1
+   * (the last copy's lights are full a fifth of a generation after it is finished).
+   */
+  const gens = (p: number) => mix(0.18, G + 0.3, p);
 
   // --- Sky and ground ----------------------------------------------------------------------------
   const preset = SKIES[def.sky] ?? (SKIES.void as (typeof SKIES)["void"]);
@@ -485,10 +488,16 @@ const replicator: Kind = (ctx) => {
   if (motes) scene.add(motes.points);
 
   // --- The camera: on the seed and its first copy, pulling back as the colony doubles -----------
+  // How far k copies spread if they filled a disc of lattice sites (root mean square). The order of
+  // sites is jittered, so the colony's own spread jumps as each early copy joins; the camera widens
+  // by this smooth measure while the colony is small and by its real outline once it is large.
+  const disc = (k: number) => def.step * 0.371 * Math.sqrt(k);
   const pose = (p: number): View => {
-    const k = Math.min(N, Math.max(2, 2 ** gens(p)));
+    // The seed and the copies under way: smooth in progress, so the pull-back never kinks.
+    const k = Math.min(N, 1 + 2 ** gens(p));
     const c = frame(k);
-    const R = Math.max(def.step * 0.6, c.radius * 1.4 + big * 0.35);
+    const spread = mix(disc(k), c.radius, ramp(Math.log2(k), 3, 6));
+    const R = Math.max(def.step * 0.6, spread * 1.4 + big * 0.35);
     const d = Math.max(big * 2.2, R * 2.3);
     const el = mix(unitName === "fab" ? 0.17 : 0.3, 0.78, ramp(p, 0, 1) ** 0.7);
     const az = mix(azStart, azEnd, ramp(p, 0, 1));
@@ -520,7 +529,7 @@ const replicator: Kind = (ctx) => {
       clock.uTime.value = time;
       lineage.uniforms.uClock.value = gc;
       parts.uniforms.uClock.value = gc;
-      sky.update(camera);
+      sky.update(camera, time);
       light.update(viewDistance(camera));
       ground.update(time, camera);
       skyEarth?.update(time, camera);

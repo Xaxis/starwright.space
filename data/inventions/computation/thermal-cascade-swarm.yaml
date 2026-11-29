@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: swarm
   focus: The bright swarm around the Sun, wrapped by a fainter, wider shell glowing only in the infrared.
-  params: { built: 1, radiusAu: 0.9 }
+  params: { built: 1, radiusAu: 0.9, coldK: 170 }

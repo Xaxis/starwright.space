@@ -45,4 +45,4 @@ inventions: [orbital-risk-permits]
 scene:
   kind: orbit
   focus: Low Earth orbit's crowded bands of altitude, every object's track lit, the riskiest glowing brightest.
-  params: { stations: 0.5, depots: 0.2 }
+  params: { stations: 0.5, depots: 0.2, debris: 0.8 }

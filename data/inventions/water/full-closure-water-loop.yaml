@@ -95,4 +95,4 @@ risks: >-
 scene:
   kind: machine
   focus: A water loop with a glowing methane cracker beside it, carbon building on a cartridge while hydrogen returns to the water.
-  params: { shape: electrolyser, spin: 0.3 }
+  params: { shape: electrolyser, spin: 0.3, act: cracker }

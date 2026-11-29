@@ -199,6 +199,7 @@ export interface Membrane {
     uHalf: { value: number };
     uGlow: { value: number };
     uFog: { value: number };
+    uBright: { value: number };
   };
 }
 
@@ -307,7 +308,8 @@ void main() {
   float sa = sin(a);
   c = vec3(c.x * ca - c.z * sa, c.y, c.x * sa + c.z * ca) * uExtent;
   c += 0.02 * sin(uTime * 2.7 + aK.z * 40.0 + vec3(0.0, 2.1, 4.2));
-  float show = aK.w > 0.5 ? step(0.02, uSplit) : 1.0;
+  // A daughter's copy swells inside the first as division starts, then the two part.
+  float show = aK.w > 0.5 ? smoothstep(0.0, 0.12, uSplit) : 1.0;
   c = inside(c, uSplit, aK.w);
   vec3 loc = position * aS;
   vec3 p = c + rot(aQ, loc) * show;
@@ -386,7 +388,10 @@ export function makeOrganelles(
     C.set(g.centre, i * 3);
     S.set(g.scale, i * 3);
     Q.set(g.q, i * 4);
-    K.set([g.kind, g.born, (i * 0.618) % 1, g.side], i * 4);
+    // Its streaming phase comes from where it sits, so a copy streams exactly with its original.
+    const h =
+      Math.sin(g.centre[0] * 12.9898 + g.centre[1] * 78.233 + g.centre[2] * 37.719) * 43758.5453;
+    K.set([g.kind, g.born, h - Math.floor(h), g.side], i * 4);
   });
   geo.setAttribute("aC", new T.InstancedBufferAttribute(C, 3));
   geo.setAttribute("aS", new T.InstancedBufferAttribute(S, 3));

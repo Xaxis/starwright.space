@@ -16,7 +16,7 @@ target: >-
   {year-type-1}.
 exists:
   - text: NASA's Wake Shield Facility, a 3.7 m steel disc, flew on three Shuttle missions from 1994 to 1996; moving faster than the thin gas around it, it left an ultra-high vacuum in its wake, which was used to study the growth of thin films by epitaxy.
-    url: https://en.wikipedia.org/wiki/Wake_Shield_Facility
+    url: https://www.uh.edu/svec/wsfp-desc.html
     year: 1996
   - text: Space Forge's ForgeStar-1, launched on 27 June 2025, reached 1,000 °C in its furnace and made plasma in low Earth orbit in December 2025, a step toward growing semiconductor crystals in orbit.
     url: https://news.satnews.com/2025/12/31/space-forge-ignites-orbital-furnace-hits-1000c-milestone-on-forgestar-1/

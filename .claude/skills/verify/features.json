@@ -119,11 +119,27 @@
       "tests": []
     },
     {
+      "id": "cli:layout",
+      "kind": "cli",
+      "entry": "tools/layout.ts",
+      "reach": "heavy node tools/layout.ts BASE PATH... [--widths 360,1280]",
+      "area": "tools",
+      "tests": []
+    },
+    {
       "id": "cli:model",
       "kind": "cli",
       "entry": "core/cli.ts",
       "reach": "pnpm model [--only id] [--set id=v] [--ids]",
       "area": "model",
+      "tests": []
+    },
+    {
+      "id": "cli:motion",
+      "kind": "cli",
+      "entry": "tools/motion.ts",
+      "reach": "heavy node tools/motion.ts URL... [--steps 40]",
+      "area": "tools",
       "tests": []
     },
     {

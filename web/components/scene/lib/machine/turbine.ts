@@ -4,7 +4,7 @@
  * and tapered from a round root to a slender tip. The rotor faces +z. The fleet is a wind farm.
  */
 import type * as THREE from "three";
-import type { Kit, Model } from "./kit.ts";
+import { type Kit, type Model, phase } from "./kit.ts";
 
 /** One blade along +y: airfoil sections lofted from the root to the tip, chord along x. */
 export function blade(kit: Kit, length: number, chord: number): THREE.BufferGeometry {
@@ -89,7 +89,7 @@ export default function turbine(kit: Kit): Model {
   kit.mesh(kit.box(0.04, 0.5, 0.5, 0.01), m.dark, nacelle, [0.47, 0.6, -1.2]);
   kit.mesh(new T.SphereGeometry(0.07, 12, 8), m.accent, nacelle, [0, 1.06, -1.3]);
   kit.glow(kit.accent.clone().multiplyScalar(1.4), 0.9, nacelle, [0, 1.06, -1.3], 0.8);
-  kit.part(nacelle, [0, 2.4, -0.6], [0, -0.6, 0], 3);
+  kit.part(nacelle, [0, 1.4, -0.5], [0, -0.6, 0], 3);
 
   // The rotor: spinner and three blades, turning about z.
   const hub = kit.group(root, [0, top + 0.55, 0.92]);
@@ -124,9 +124,11 @@ export default function turbine(kit: Kit): Model {
       new T.Vector3(0, 0, 1),
       (k * Math.PI * 2) / 3,
     );
-    kit.part(arm, [dir.x * 1.6, dir.y * 1.6, 2.6], [0, 0.8, 0], 5 + k);
+    kit.part(arm, [dir.x * 0.9, dir.y * 0.9, 1.4], [0, 0.8, 0], 5 + k);
   }
-  kit.part(hub, [0, 2.4, 2.2], [0, 0, 1.2], 4);
+  kit.part(hub, [0, 1.2, 1.8], [0, 0, 1.2], 4);
+  // The rotor's angle runs on a clock, so spinning up never makes it jump when scrubbed.
+  const spin = phase();
 
   return {
     root,
@@ -143,7 +145,7 @@ export default function turbine(kit: Kit): Model {
       scale: [0.88, 1.08],
     },
     update(time, _dt, run, p) {
-      rotor.rotation.z = 0.3 - (time * 1.6 * kit.speed * run + p * 6);
+      rotor.rotation.z = 0.3 - (spin(time, 1.6 * kit.speed * run) + p * 6);
     },
   };
 }

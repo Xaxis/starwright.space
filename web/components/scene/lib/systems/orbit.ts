@@ -40,7 +40,8 @@ export function makeOrbitBackdrop(ctx: KindContext, sunDir: THREE.Vector3): Orbi
       void main() {
         vec3 d = normalize(vD);
         vec3 c = mix(vec3(0.0), vec3(0.08, 0.16, 0.3), smoothstep(0.05, -0.4, d.y));
-        c += vec3(0.25, 0.45, 0.8) * exp(-pow(d.y + 0.33, 2.0) * 60.0) * 0.6;
+        float h = d.y + 0.33;
+        c += vec3(0.25, 0.45, 0.8) * exp(-h * h * 60.0) * 0.6;
         c += vec3(1.0, 0.92, 0.8) * pow(max(dot(d, uSun), 0.0), 200.0) * 5.0;
         gl_FragColor = vec4(c, 1.0);
         ${FRAG_TAIL}

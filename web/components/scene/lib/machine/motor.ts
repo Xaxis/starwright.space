@@ -7,7 +7,9 @@
  */
 import type * as THREE from "three";
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
-import { type Kit, LOCAL, type Model } from "./kit.ts";
+import coil from "./coil.ts";
+import { type Kit, LOCAL, type Model, phase } from "./kit.ts";
+import lathe from "./lathe.ts";
 
 const L = 1.5;
 const AXIS = 1.5;
@@ -49,6 +51,9 @@ function extrude(kit: Kit, shape: THREE.Shape, depth: number) {
 }
 
 export default function motor(kit: Kit): Model {
+  // A receiving coil and a lathe share the motor's place in the data, not its housing.
+  if (kit.act === "coil") return coil(kit);
+  if (kit.act === "lathe") return lathe(kit);
   const { T, m } = kit;
   const root = new T.Group();
   const step = (kit.detail < 1 ? 2 : 1) * DEG;
@@ -100,7 +105,7 @@ export default function motor(kit: Kit): Model {
   }
   root.add(stator);
   for (let i = 0; i < sheets; i++)
-    kit.partAt(stator, i, [0, 2.4 + i * 0.05, 0], [0.4, 0, 0], 1 + i * 0.12);
+    kit.partAt(stator, i, [0, 1.5 + i * 0.04, 0], [0.4, 0, 0], 1 + i * 0.12);
 
   // Copper coils wound round each tooth, their end turns bulging out past the stack.
   const rc = 0.83;
@@ -140,7 +145,7 @@ export default function motor(kit: Kit): Model {
     kit.partAt(
       coils,
       i,
-      [0, Math.sin(a) * 1.6 + 0.6, Math.cos(a) * 1.6],
+      [0, Math.sin(a) * 1.1 + 0.4, Math.cos(a) * 1.1],
       [0.8, 0, 0],
       3 + i * 0.08,
     );
@@ -188,7 +193,7 @@ export default function motor(kit: Kit): Model {
   );
   pulley.rotateZ(Math.PI / 2);
   kit.mesh(pulley, m.alu, rotor, [1.95, 0, 0]);
-  kit.part(rotorG, [3.6, 0.2, 0], [0, 0, 0], 6);
+  kit.part(rotorG, [2.0, 0.2, 0], [0, 0, 0], 6);
 
   // The field turning round the air gap.
   const shellGeo = kit.keep(new T.CylinderGeometry(0.69, 0.69, L * 0.98, kit.seg(64), 1, true));
@@ -254,7 +259,7 @@ export default function motor(kit: Kit): Model {
     front,
     [0.13, 0, 0],
   );
-  kit.part(front, [2.4, 0.4, 0], [0.6, 0, 0], 7);
+  kit.part(front, [1.7, 0.4, 0], [0.6, 0, 0], 7);
   const back = kit.group(root, [-L / 2 - 0.3, AXIS, 0]);
   const cover = kit.lathe(
     [
@@ -273,7 +278,7 @@ export default function motor(kit: Kit): Model {
     const g = kit.keep(new T.TorusGeometry(0.22 * k, 0.025, 6, 40)).rotateY(Math.PI / 2);
     kit.mesh(g, m.dark, back, [-0.71, 0, 0]);
   }
-  kit.part(back, [-2.4, 0.3, 0], [0, 0, 0], 8);
+  kit.part(back, [-1.7, 0.3, 0], [0, 0, 0], 8);
 
   // The terminal box and its cables.
   const box = kit.group(root, [-0.2, AXIS + 1.28, -0.45]);
@@ -295,8 +300,10 @@ export default function motor(kit: Kit): Model {
     );
     kit.mesh(cable, m.rubber, box);
   }
-  kit.part(box, [0, 1.6, -0.4], [0, 0.8, 0], 9);
+  kit.part(box, [0, 1.1, -0.3], [0, 0.8, 0], 9);
 
+  // The rotor's angle runs on a clock, so spinning up never makes it jump when scrubbed.
+  const spin = phase();
   return {
     root,
     size: 2.7,
@@ -305,7 +312,7 @@ export default function motor(kit: Kit): Model {
     look: [0.92, 0.3],
     layout: { kind: "grid", spacing: [5.8, 4.4], count: 640, jitter: 0, yaw: "same" },
     update(time, _dt, run, p) {
-      const t = time * kit.speed * 5 * run + p * 9;
+      const t = spin(time, kit.speed * 5 * run) + p * 9;
       rotor.rotation.x = -t;
       fieldU.uTime.value = t * 0.5;
       fieldU.uOn.value = (0.1 + 0.9 * run) * kit.fade;

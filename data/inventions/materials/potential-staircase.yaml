@@ -20,8 +20,8 @@ principle: >-
   salt is never consumed, only cleaned, and the cell runs on electricity alone.
 buildsOn:
   - text: Pyroprocessing, the molten-salt electrorefining in lithium and potassium chloride pioneered at Argonne National Laboratory to separate the elements of spent nuclear fuel.
-    url: https://en.wikipedia.org/wiki/Pyroprocessing
-    year: 1994
+    url: https://www.osti.gov/biblio/5915875
+    year: 1991
   - text: Rice University's flash Joule heating, which pulls precious metals from e-waste by evaporation, a candidate first step for the residue.
     url: https://www.nature.com/articles/s41467-021-26038-9
     year: 2021

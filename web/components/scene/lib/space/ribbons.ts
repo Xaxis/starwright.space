@@ -94,7 +94,8 @@ export interface Ribbons {
   /** Share of each line drawn from its start, for lines that grow. */
   reveal: { value: number };
   width: { value: number };
-  /** Move line i's points (same count as it was made with). */
+  /** Move line i's points (same count as it was made with). Allocates nothing, so it may run every
+   * frame. */
   set(i: number, points: THREE.Vector3[]): void;
   update(time: number): void;
   dispose(): void;
@@ -151,21 +152,30 @@ export function makeRibbons(ctx: KindContext, lines: RibbonLine[], o: RibbonOpti
   /** First segment of each line. */
   const start: number[] = [];
   let k = 0;
-  const lengths = (pts: THREE.Vector3[]) => {
-    const acc = [0];
+  /** Distance along a line at each of its points, 0 to 1, into a buffer reused every frame. */
+  let along = new Float32Array(64);
+  const lengths = (pts: THREE.Vector3[]): Float32Array => {
+    if (along.length < pts.length) along = new Float32Array(pts.length * 2);
+    along[0] = 0;
     for (let i = 1; i < pts.length; i++)
-      acc.push(
-        (acc[i - 1] as number) + (pts[i] as THREE.Vector3).distanceTo(pts[i - 1] as THREE.Vector3),
-      );
-    const total = acc[acc.length - 1] || 1;
-    return acc.map((x) => x / total);
+      along[i] =
+        (along[i - 1] as number) +
+        (pts[i] as THREE.Vector3).distanceTo(pts[i - 1] as THREE.Vector3);
+    const total = (along[pts.length - 1] as number) || 1;
+    for (let i = 0; i < pts.length; i++) along[i] = (along[i] as number) / total;
+    return along;
   };
   const write = (seg: number, a: THREE.Vector3, b: THREE.Vector3, ta: number, tb: number) => {
     for (let v = 0; v < 4; v++) {
       const j = seg * 4 + v;
-      A.set([a.x, a.y, a.z], j * 3);
-      B.set([b.x, b.y, b.z], j * 3);
-      TT.set([ta, tb], j * 2);
+      A[j * 3] = a.x;
+      A[j * 3 + 1] = a.y;
+      A[j * 3 + 2] = a.z;
+      B[j * 3] = b.x;
+      B[j * 3 + 1] = b.y;
+      B[j * 3 + 2] = b.z;
+      TT[j * 2] = ta;
+      TT[j * 2 + 1] = tb;
     }
   };
   lines.forEach((line, li) => {
@@ -201,7 +211,8 @@ export function makeRibbons(ctx: KindContext, lines: RibbonLine[], o: RibbonOpti
   geo.setAttribute("position", aA);
   geo.setAttribute("aA", aA);
   geo.setAttribute("aB", aB);
-  geo.setAttribute("aT", new T.BufferAttribute(TT, 2));
+  const aT = new T.BufferAttribute(TT, 2);
+  geo.setAttribute("aT", aT);
   geo.setAttribute("aCorner", new T.BufferAttribute(C, 3));
   geo.setAttribute("aSeed", new T.BufferAttribute(S, 1));
   geo.setIndex(index);
@@ -253,7 +264,7 @@ export function makeRibbons(ctx: KindContext, lines: RibbonLine[], o: RibbonOpti
         );
       aA.needsUpdate = true;
       aB.needsUpdate = true;
-      (geo.getAttribute("aT") as THREE.BufferAttribute).needsUpdate = true;
+      aT.needsUpdate = true;
     },
     update(time) {
       uniforms.uTime.value = time;

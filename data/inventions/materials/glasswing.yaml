@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: lattice
   focus: The glass network healing as displaced atoms settle back into place.
-  params: { structure: silicate, defects: 0.1 }
+  params: { structure: glass, defects: 0.1 }

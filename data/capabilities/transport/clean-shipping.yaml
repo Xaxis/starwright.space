@@ -46,4 +46,4 @@ inventions: []
 scene:
   kind: globe
   focus: The sea lanes between continents, crossed by ships on clean fuel and sail.
-  params: { look: oceans, lights: 0.6 }
+  params: { look: oceans, lights: 0.6, ships: 1 }

@@ -97,4 +97,4 @@ risks: >-
 scene:
   kind: globe
   focus: Earth at night, each city's heat drawn as a glow from deep red to white, flux towers marked as points of light.
-  params: { lights: 0.9, look: cities }
+  params: { lights: 0.9, look: cities, heat: 1 }

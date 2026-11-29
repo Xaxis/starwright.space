@@ -1,11 +1,12 @@
 /**
  * A material from its atoms up. The story starts close on a few atoms flying in and locking into
  * the structure's real lattice (graphene's honeycomb, a rolled nanotube, the diamond cubic, a
- * close-packed metal, perovskite's octahedra, a silicate network, polymer chains, a cross-beta
- * protein fibre, hexagonal ice), then pulls back as the crystal grows into something you could hold
- * (a sheet, a cable, a film, a block, its grains and their boundaries showing), and ends over many
- * of them: the material made at scale. Defects show as missing atoms glowing red, atoms knocked off
- * their sites and brighter grain boundaries.
+ * close-packed metal, perovskite's octahedra, a silicate crystal, glass's random network, polymer
+ * chains, a cross-beta protein fibre, hexagonal ice), then pulls back as the crystal grows into
+ * something you could hold (a sheet, a cable, a film, a block, its grains and their boundaries
+ * showing), and ends over many of them: the material made at scale. Defects show as missing atoms
+ * glowing red, atoms knocked off their sites and brighter grain boundaries. Glass has no grains;
+ * its displaced atoms settle back onto their sites as it anneals.
  *
  * Units are bond lengths. Progress: assembly to 0.32, the macroscopic object to 0.6, many to 1.
  */
@@ -19,6 +20,7 @@ import {
   LIGHT,
   lin,
   makeBackdrop,
+  mix,
   pixelScale,
   ramp,
   rng,
@@ -36,6 +38,7 @@ const STRUCTURES: Structure[] = [
   "metal",
   "perovskite",
   "silicate",
+  "glass",
   "polymer",
   "protein",
   "ice",
@@ -117,6 +120,18 @@ const LOOK: Record<
     iris: 0,
     mat: 3,
   },
+  // Glass: thin clear panes in rows, each one body with no grains, a faint film colour where it
+  // catches the light.
+  glass: {
+    base: "#a9cdd2",
+    shape: "box",
+    h: 0.05,
+    grain: 1,
+    stretch: [1, 1, 1],
+    gloss: 1.0,
+    iris: 0.12,
+    mat: 3,
+  },
   polymer: {
     base: "#e4e0d6",
     shape: "rod",
@@ -157,14 +172,17 @@ uniform float uBuilt;
 uniform float uWindow;
 uniform float uJiggle;
 uniform float uRipple;
+uniform float uHeal;
 float ripple(vec2 xz, float t) {
   return sin(xz.x * 0.33 + t * 0.7) * cos(xz.y * 0.29 - t * 0.5) + 0.5 * sin((xz.x + xz.y) * 0.61 + t * 1.1);
 }
-vec3 place(vec3 site, vec3 from, float born, float seed, out float f) {
+// shift: how far a displaced atom sits off its site; annealing (uHeal) settles it back. The site
+// alone seeds the jiggle, so an atom moving home keeps its own rhythm.
+vec3 place(vec3 site, vec3 shift, vec3 from, float born, float seed, out float f) {
   f = (born - uBuilt) / uWindow;
   float k = clamp(f, 0.0, 1.0);
   float e = k * k * (3.0 - 2.0 * k);
-  vec3 p = site + from * e;
+  vec3 p = site + shift * (1.0 - uHeal) + from * e;
   p += vec3(sin(seed * 40.0 + uTime * 1.3), cos(seed * 31.0 + uTime * 1.1), sin(seed * 17.0 + uTime * 0.9)) * e * 0.8;
   vec3 h = hash33(site * 7.31 + 3.1);
   p += vec3(sin(uTime * 9.0 + h.x * 6.2832), sin(uTime * 8.3 + h.y * 6.2832), sin(uTime * 10.1 + h.z * 6.2832)) * uJiggle;
@@ -178,6 +196,7 @@ ${VERT_HEAD}
 ${NOISE}
 ${PLACE}
 attribute vec3 aSite;
+attribute vec3 aShift;
 attribute vec3 aFrom;
 attribute vec4 aInfo;
 uniform vec3 cEl[6];
@@ -190,7 +209,7 @@ varying float vHot;
 varying float vDefect;
 void main() {
   float f;
-  vec3 c = place(aSite, aFrom, aInfo.x, aInfo.w, f);
+  vec3 c = place(aSite, aShift, aFrom, aInfo.x, aInfo.w, f);
   int e = int(aInfo.y + 0.5);
   float vis = 1.0 - smoothstep(0.55, 1.0, f);
   float vac = step(0.5, aInfo.z) * step(aInfo.z, 1.5);
@@ -212,6 +231,7 @@ ${LIGHT}
 uniform vec3 cAccent;
 uniform vec3 cDefect;
 uniform float uTime;
+uniform float uHeal;
 varying vec3 vN;
 varying vec3 vW;
 varying vec3 vCol;
@@ -223,7 +243,8 @@ void main() {
   vec3 c = lit(vCol, N, V, cAccent * 0.6);
   c += cAccent * vHot * 0.9;
   if (vDefect > 0.5 && vDefect < 1.5) c = cDefect * (1.6 + 0.6 * sin(uTime * 4.0));
-  else if (vDefect > 1.5) c = mix(c, cDefect * 1.4, 0.55);
+  // A displaced atom glows red until it settles back onto its site.
+  else if (vDefect > 1.5) c = mix(c, cDefect * 1.4, 0.55 * (1.0 - uHeal));
   gl_FragColor = vec4(c, 1.0);
   ${FRAG_TAIL}
 }`;
@@ -233,8 +254,10 @@ ${VERT_HEAD}
 ${NOISE}
 ${PLACE}
 attribute vec3 aA;
+attribute vec3 aSA;
 attribute vec3 aFA;
 attribute vec3 aB;
+attribute vec3 aSB;
 attribute vec3 aFB;
 attribute vec4 aInfo;
 attribute vec2 aSeeds;
@@ -247,8 +270,8 @@ varying float vHot;
 void main() {
   float fa;
   float fb;
-  vec3 A = place(aA, aFA, aInfo.x, aSeeds.x, fa);
-  vec3 B = place(aB, aFB, aInfo.y, aSeeds.y, fb);
+  vec3 A = place(aA, aSA, aFA, aInfo.x, aSeeds.x, fa);
+  vec3 B = place(aB, aSB, aFB, aInfo.y, aSeeds.y, fb);
   float type = aInfo.z;
   float f = max(fa, fb);
   // Chain bonds hold while the chain flies; lattice bonds form once both atoms have landed.
@@ -300,6 +323,7 @@ ${VERT_HEAD}
 ${NOISE}
 ${PLACE}
 attribute vec3 aSite;
+attribute vec3 aShift;
 attribute vec3 aFrom;
 attribute vec4 aInfo;
 uniform float uShow;
@@ -308,7 +332,7 @@ varying vec3 vW;
 varying float vVis;
 void main() {
   float f;
-  vec3 c = place(aSite, aFrom, aInfo.x, aInfo.w, f);
+  vec3 c = place(aSite, aShift, aFrom, aInfo.x, aInfo.w, f);
   float vis = (1.0 - smoothstep(-0.4, 0.0, f)) * uShow;
   vec4 w = modelMatrix * vec4(c + position * 0.98 * vis, 1.0);
   vW = w.xyz;
@@ -341,9 +365,10 @@ uniform float uMany;
 uniform float uTime;
 uniform float uWave;
 uniform float uSeed;
+uniform float uStart;
 varying vec3 vW;
 varying vec3 vN;
-varying float vR;
+varying vec3 vOrigin;
 varying float vFront;
 varying float vG;
 void main() {
@@ -356,14 +381,19 @@ void main() {
   #endif
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
   vW = w.xyz;
-  #ifdef AXIAL
-  vR = abs(w.x - aOrigin.x);
-  #else
-  vR = length(w.xyz - aOrigin);
-  #endif
+  // The growth front is measured per fragment: a box face has only its corners as vertices, so a
+  // distance interpolated between them would hide the whole face and then show it all at once.
+  vOrigin = aOrigin;
   // The first object starts as a seed under the atoms, so they sit on their own crystal.
   float seed = aGrow.x < 0.5 ? uSeed : 0.0;
+  #ifdef AXIAL
   vFront = max(g * aMaxR, seed);
+  #else
+  // The first piece spreads from the atoms' own patch by the same share each moment, so it crosses
+  // the pulling-back camera's frame at an even pace; the later pieces grow from nothing.
+  float r0 = max(seed, uStart);
+  vFront = aGrow.x < 0.5 ? r0 * pow(max(aMaxR / r0, 1e-4), g) : g * aMaxR;
+  #endif
   vG = seed > 0.0 ? max(g, 0.001) : g;
   gl_Position = projectionMatrix * viewMatrix * w;
   ${VERT_TAIL}
@@ -374,9 +404,13 @@ ${FRAG_HEAD}
 ${NOISE}
 ${LIGHT}
 ${ENV}
+uniform float uTime;
 // A studio round the material: the dark sky, plus a broad soft panel overhead and a strip light
-// behind, so polished faces have something bright to mirror.
+// behind, so polished faces have something bright to mirror. It swings slowly to and fro, so the
+// reflections drift across a still object as they would under a moving eye.
 vec3 studio(vec3 r) {
+  float sw = 0.3 * sin(uTime * 0.07);
+  r = vec3(cos(sw) * r.x - sin(sw) * r.z, r.y, sin(sw) * r.x + cos(sw) * r.z);
   vec3 c = env(r);
   c += vec3(0.85, 0.9, 1.0) * smoothstep(0.86, 0.93, dot(r, normalize(vec3(0.2, 0.55, -0.8))));
   c += vec3(0.5, 0.55, 0.7) * smoothstep(0.95, 0.975, dot(r, normalize(vec3(-0.75, 0.35, 0.55))));
@@ -396,18 +430,28 @@ uniform float uFrontW;
 uniform float uGloss;
 uniform float uIris;
 uniform float uGrid;
-uniform float uTime;
 varying vec3 vW;
 varying vec3 vN;
-varying float vR;
+varying vec3 vOrigin;
 varying float vFront;
 varying float vG;
 void main() {
+  #ifdef AXIAL
+  float vR = abs(vW.x - vOrigin.x);
+  #else
+  float vR = length(vW - vOrigin);
+  #endif
   if (vR > vFront || vG <= 0.0) discard;
   if (uHole > 0.0 && length(vW.xz) < uHole && abs(vW.y) < 3.0) discard;
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(cameraPosition - vW);
+#ifdef AMORPHOUS
+  // Glass has no grains: one smooth body, with no boundaries and no lattice fringes.
+  float boundary = 0.0;
+  float fringe = 0.0;
+  vec3 h = vec3(0.5);
+#else
   // Grains: cells around scattered seeds, each its own crystal, boundaries between them.
   vec3 gp = vW * uStretch / uGrain;
   vec3 ip = floor(gp);
@@ -437,6 +481,7 @@ void main() {
   q = vec3(cos(ang) * q.x - sin(ang) * q.z, q.y, sin(ang) * q.x + cos(ang) * q.z);
   float fr = cos(q.x * 6.2832) + cos((0.5 * q.x + 0.866 * q.z) * 6.2832) + cos((-0.5 * q.x + 0.866 * q.z) * 6.2832);
   float fringe = smoothstep(0.8, 2.6, fr) * (1.0 - smoothstep(0.12, 0.45, length(fwidth(q)))) * step(0.5, abs(N.y));
+#endif
   vec3 base = cBase * (0.9 + 0.2 * h.y);
   vec3 c = lit(base, N, V, cAccent * 0.35);
   // Each grain sits at its own slight angle, so a polished face catches the light grain by grain.
@@ -463,12 +508,14 @@ void main() {
 #elif MAT == 3
   // Glass or ice: dark where it is seen through, bright at the rim, a cool tint.
   float mu = abs(dot(N, V));
-  c = base * (0.1 + 0.05 * N.y) + studio(reflect(-V, Ng)) * (0.15 + 0.85 * fres) + base * 0.4 * pow(1.0 - mu, 2.0);
+  c = base * (0.1 + 0.05 * N.y) + studio(reflect(-V, Ng)) * (0.15 + 0.85 * fres) + base * 0.4 * pow(max(1.0 - mu, 0.0), 2.0);
 #elif MAT == 4
   // A fibre: a sheen running along it, as silk and carbon show.
   vec3 H = normalize(normalize(vec3(0.5, 0.8, 0.3)) + V);
   float th = H.x;
-  float sheen = pow(sqrt(max(1.0 - th * th, 0.0)), 50.0);
+  float sheen = pow(max(1.0 - th * th, 0.0), 25.0);
+  // Glints travel slowly along the fibres, each grain on its own beat.
+  sheen *= 0.7 + 0.8 * pow(max(0.5 + 0.5 * sin(vW.x * 0.1 - uTime * 0.8 + h.z * 6.2832), 0.0), 6.0);
   c = lit(base * 0.55, N, V, cAccent * 0.2) + base * sheen * 0.8 + studio(reflect(-V, N)) * fres * 0.5;
 #else
   c += studio(reflect(-V, Ng)) * fres * uGloss;
@@ -483,9 +530,11 @@ void main() {
     c = mix(c, vec3(0.42, 0.46, 0.55), smoothstep(0.5 - gw, 0.5, max(gq.x, gq.y)) * 0.7);
   }
   // Grain boundaries etched dark; where the crystal is flawed they glow, more with more defects.
-  c = mix(c, c * 0.45, boundary) + cAccent * boundary * 1.4 * uDefects;
-  // The growing edge glows.
-  c += cAccent * smoothstep(vFront - uFrontW, vFront, vR) * step(vG, 0.995) * 0.9;
+  // The flawed boundaries shimmer, each on its own slow beat.
+  float flaw = 0.75 + 0.25 * sin(uTime * 1.3 + h.z * 6.2832);
+  c = mix(c, c * 0.45, boundary) + cAccent * boundary * 1.4 * uDefects * flaw;
+  // The growing edge glows, and fades as the piece is finished.
+  c += cAccent * smoothstep(vFront - uFrontW, vFront, vR) * (1.0 - smoothstep(0.96, 1.0, vG)) * 0.9;
   float dist = length(cameraPosition - vW);
   c = mix(c, cFog, 1.0 - exp(-dist / uFog));
   gl_FragColor = vec4(c, uShow);
@@ -534,6 +583,7 @@ const lattice: Kind = (ctx) => {
   atomGeo.setAttribute("aSite", new T.InstancedBufferAttribute(xtal.site, 3));
   atomGeo.setAttribute("aFrom", new T.InstancedBufferAttribute(xtal.from, 3));
   atomGeo.setAttribute("aInfo", new T.InstancedBufferAttribute(xtal.info, 4));
+  atomGeo.setAttribute("aShift", new T.InstancedBufferAttribute(xtal.shift, 3));
   atomGeo.instanceCount = xtal.n;
   const els = [...xtal.elements];
   while (els.length < 6) els.push(els[0] as Crystal["elements"][number]);
@@ -543,6 +593,7 @@ const lattice: Kind = (ctx) => {
     uWindow: { value: xtal.window },
     uJiggle: { value: xtal.jiggle },
     uRipple: { value: xtal.ripple },
+    uHeal: { value: 0 },
     uShow: { value: 1 },
   };
   const atomMat = bin.add(
@@ -571,6 +622,8 @@ const lattice: Kind = (ctx) => {
   bondGeo.setAttribute("position", tube.getAttribute("position"));
   bondGeo.setAttribute("normal", tube.getAttribute("normal"));
   const bA = new Float32Array(nb * 3);
+  const bSA = new Float32Array(nb * 3);
+  const bSB = new Float32Array(nb * 3);
   const bFA = new Float32Array(nb * 3);
   const bB = new Float32Array(nb * 3);
   const bFB = new Float32Array(nb * 3);
@@ -581,6 +634,8 @@ const lattice: Kind = (ctx) => {
     const j = xtal.bonds[k * 3 + 1] as number;
     for (let c = 0; c < 3; c++) {
       bA[k * 3 + c] = xtal.site[i * 3 + c] as number;
+      bSA[k * 3 + c] = xtal.shift[i * 3 + c] as number;
+      bSB[k * 3 + c] = xtal.shift[j * 3 + c] as number;
       bFA[k * 3 + c] = xtal.from[i * 3 + c] as number;
       bB[k * 3 + c] = xtal.site[j * 3 + c] as number;
       bFB[k * 3 + c] = xtal.from[j * 3 + c] as number;
@@ -597,6 +652,8 @@ const lattice: Kind = (ctx) => {
   bondGeo.setAttribute("aFB", new T.InstancedBufferAttribute(bFB, 3));
   bondGeo.setAttribute("aInfo", new T.InstancedBufferAttribute(bInfo, 4));
   bondGeo.setAttribute("aSeeds", new T.InstancedBufferAttribute(bSeeds, 2));
+  bondGeo.setAttribute("aSA", new T.InstancedBufferAttribute(bSA, 3));
+  bondGeo.setAttribute("aSB", new T.InstancedBufferAttribute(bSB, 3));
   bondGeo.instanceCount = nb;
   const bondMat = bin.add(
     new T.ShaderMaterial({
@@ -623,16 +680,19 @@ const lattice: Kind = (ctx) => {
     og.setAttribute("position", shape.getAttribute("position"));
     og.setAttribute("normal", shape.getAttribute("normal"));
     const os = new Float32Array(xtal.octa.length * 3);
+    const osh = new Float32Array(xtal.octa.length * 3);
     const of = new Float32Array(xtal.octa.length * 3);
     const oi = new Float32Array(xtal.octa.length * 4);
     xtal.octa.forEach((a, k) => {
       for (let c = 0; c < 3; c++) {
         os[k * 3 + c] = xtal.site[a * 3 + c] as number;
+        osh[k * 3 + c] = xtal.shift[a * 3 + c] as number;
         of[k * 3 + c] = xtal.from[a * 3 + c] as number;
       }
       for (let c = 0; c < 4; c++) oi[k * 4 + c] = xtal.info[a * 4 + c] as number;
     });
     og.setAttribute("aSite", new T.InstancedBufferAttribute(os, 3));
+    og.setAttribute("aShift", new T.InstancedBufferAttribute(osh, 3));
     og.setAttribute("aFrom", new T.InstancedBufferAttribute(of, 3));
     og.setAttribute("aInfo", new T.InstancedBufferAttribute(oi, 4));
     og.instanceCount = xtal.octa.length;
@@ -887,12 +947,63 @@ const lattice: Kind = (ctx) => {
     macroSpan = S;
     manySpan = (2 * G + 1) * gap * S;
   }
+  // --- The camera's path ---------------------------------------------------------------------------
+  const strand = look.shape === "rod";
+  const dc = strand ? Math.max(R * 1.5, xtal.fibre * 6) : R * 2.6;
+  // A nanotube grows along its axis: the camera follows its growing end.
+  const along = structure === "nanotube";
+  const top = structure === "ice" || structure === "graphene";
+  const near: [number, number, number] = along ? [-xtal.length * 0.22, 0, 0] : [0, 0, 0];
+  const far: [number, number, number] = along ? [xtal.length * 0.12, 0, 0] : [0, 0, 0];
+  const shots: Shot[] = [
+    { at: 0, d: dc, target: near, az: strand ? 1.15 : 0.75, el: strand ? 0.3 : top ? 1.15 : 0.55 },
+    {
+      at: 0.3,
+      d: dc * 1.15,
+      target: far,
+      az: strand ? 1.45 : 1.25,
+      el: strand ? 0.4 : top ? 0.95 : 0.6,
+    },
+    endView
+      ? { at: 0.6, d: endView.d, target: endView.target, az: 0.62, el: 0.3 }
+      : { at: 0.6, d: macroSpan * 1.55, target: macroCentre, az: 1.7, el: 0.55 },
+    {
+      at: 1,
+      d: strand ? manySpan * 1.1 : manySpan * 0.5,
+      target: macroCentre,
+      az: strand ? 2.3 : 2.15,
+      el: strand ? 0.45 : 0.42,
+    },
+  ];
+  const pose = flight(T, shots);
+
+  // Stacks in the yard never rise into the camera's path: where the pull back passes low over a
+  // cell, its upper layers (or the whole stack) are left out, an aisle for the camera to fly down.
+  if (look.shape === "box" || look.shape === "hex") {
+    const margin = 0.2 * macroSpan;
+    const path: [number, number, number][] = [];
+    for (let k = 0; k <= 80; k++) path.push(pose(0.55 + (0.45 * k) / 80).position);
+    for (let i = insts.length - 1; i >= 0; i--) {
+      const s = insts[i] as Inst;
+      if (s.stage !== 1) continue;
+      const reach = 0.75 * s.scale[0] + margin;
+      const ceil = s.pos[1] + s.scale[1] / 2 + Math.abs(Math.sin(s.rotX)) * s.scale[2] * 0.5;
+      for (const [x, y, z] of path)
+        if (Math.hypot(x - s.pos[0], z - s.pos[2]) < reach && y - margin < ceil) {
+          insts.splice(i, 1);
+          break;
+        }
+    }
+  }
+
   const macroU = {
     uGrow: { value: 0 },
     uMany: { value: 0 },
     uTime: { value: 0 },
     uWave: { value: look.shape === "plane" ? macroSpan * 0.02 : 0 },
     uSeed: { value: look.shape === "box" || look.shape === "hex" ? R * 1.25 : 0 },
+    // A sheet spreads out from the edge of the atoms' patch (where its hole is).
+    uStart: { value: R },
     cBase: { value: lin(ctx, look.base) },
     cAccent: { value: accent },
     cFog: { value: lin(ctx, "#05070d") },
@@ -900,7 +1011,8 @@ const lattice: Kind = (ctx) => {
     uShow: { value: 0 },
     uHole: { value: 0 },
     uFringe: { value: 1.1 },
-    uGrid: { value: xtal.form === "film" ? macroSpan / 8 : 0 },
+    // A solar film's cell lines; a pane of glass has none.
+    uGrid: { value: xtal.form === "film" && structure !== "glass" ? macroSpan / 8 : 0 },
     uGrain: { value: macroSpan * look.grain },
     uStretch: { value: new T.Vector3(...look.stretch) },
     uFog: { value: 1000 },
@@ -914,6 +1026,7 @@ const lattice: Kind = (ctx) => {
       fragmentShader: MACRO_FRAG,
       defines: {
         MAT: look.mat,
+        ...(structure === "glass" ? { AMORPHOUS: 1 } : {}),
         ...(look.shape === "rod" ? { AXIAL: 1 } : look.shape === "plane" ? { SHEET: 1 } : {}),
       },
       uniforms: macroU,
@@ -977,35 +1090,6 @@ const lattice: Kind = (ctx) => {
     scene.add(floor);
   }
 
-  // --- The camera's path ---------------------------------------------------------------------------
-  const strand = look.shape === "rod";
-  const dc = strand ? Math.max(R * 1.5, xtal.fibre * 6) : R * 2.6;
-  // A nanotube grows along its axis: the camera follows its growing end.
-  const along = structure === "nanotube";
-  const top = structure === "ice" || structure === "graphene";
-  const near: [number, number, number] = along ? [-xtal.length * 0.22, 0, 0] : [0, 0, 0];
-  const far: [number, number, number] = along ? [xtal.length * 0.12, 0, 0] : [0, 0, 0];
-  const shots: Shot[] = [
-    { at: 0, d: dc, target: near, az: strand ? 1.15 : 0.75, el: strand ? 0.3 : top ? 1.15 : 0.55 },
-    {
-      at: 0.3,
-      d: dc * 1.15,
-      target: far,
-      az: strand ? 1.45 : 1.25,
-      el: strand ? 0.4 : top ? 0.95 : 0.6,
-    },
-    endView
-      ? { at: 0.6, d: endView.d, target: endView.target, az: 0.62, el: 0.3 }
-      : { at: 0.6, d: macroSpan * 1.55, target: macroCentre, az: 1.7, el: 0.55 },
-    {
-      at: 1,
-      d: strand ? manySpan * 1.1 : manySpan * 0.5,
-      target: macroCentre,
-      az: strand ? 2.3 : 2.15,
-      el: strand ? 0.45 : 0.42,
-    },
-  ];
-  const pose = flight(T, shots);
   const beats = storyBeats(ctx);
   const px = new T.Vector2();
 
@@ -1021,27 +1105,40 @@ const lattice: Kind = (ctx) => {
       const built = 0.16 + 0.84 * ramp(p, 0, 0.32);
       place.uTime.value = time;
       place.uBuilt.value = built;
+      // Glass anneals as it forms: its displaced atoms settle back between the second and third
+      // beats, while the camera is still close enough to watch. A crystal's flaws stay put.
+      place.uHeal.value = xtal.heals ? ramp(p, 0.22, 0.42) : 0;
       const show = 1 - ramp(camD, dc * 4, dc * 12);
       place.uShow.value = show;
       atoms.visible = show > 0.002;
       bonds.visible = nb > 0 && show > 0.002;
       if (octa) octa.visible = show > 0.002;
-      // The front: where the atom arriving now will sit.
-      const k = xtal.order[Math.min(xtal.n - 1, Math.floor(built * 1.02 * (xtal.n - 1)))] as number;
+      // The front: where the atom arriving now will sit, gliding from one site to the next.
+      const fi = Math.min(xtal.n - 1, built * 1.02 * (xtal.n - 1));
+      const k0 = xtal.order[Math.floor(fi)] as number;
+      const k1 = xtal.order[Math.min(xtal.n - 1, Math.floor(fi) + 1)] as number;
+      const fk = fi - Math.floor(fi);
       front.set(
-        xtal.site[k * 3] as number,
-        xtal.site[k * 3 + 1] as number,
-        xtal.site[k * 3 + 2] as number,
+        mix(xtal.site[k0 * 3] as number, xtal.site[k1 * 3] as number, fk),
+        mix(xtal.site[k0 * 3 + 1] as number, xtal.site[k1 * 3 + 1] as number, fk),
+        mix(xtal.site[k0 * 3 + 2] as number, xtal.site[k1 * 3 + 2] as number, fk),
       );
       (feed.uniforms.uFeed as THREE.IUniform).value = (1 - ramp(p, 0.3, 0.42)) * show;
       feed.update(time, p, pixels);
       if (tip) {
-        tip.position.set(front.x, front.y + 0.6 + 0.15 * Math.sin(time * 6), front.z);
-        tip.visible = p < 0.36 && show > 0.01;
+        // Its last atom set, the tip withdraws upward out of the frame.
+        const lift = ramp(p, 0.3, 0.44);
+        tip.position.set(
+          front.x,
+          front.y + 0.6 + 0.15 * Math.sin(time * 6) * (1 - lift) + lift * lift * dc * 3,
+          front.z,
+        );
+        tip.visible = lift < 0.999 && show > 0.01;
       }
       if (catalyst) {
         const fx = -xtal.length / 2 + built * xtal.length;
         catalyst.position.set(fx + xtal.fibre * 0.3, 0, 0);
+        catalyst.scale.setScalar(Math.max(0.001, show));
         catalyst.visible = show > 0.01;
       }
       if (sea) {

@@ -3,10 +3,14 @@
  * pair) clamped between end plates by tie rods; copper busbars from the rectifier cabinet; and
  * two glass gas separators, hydrogen and oxygen, bubbling as the stack runs. Current ripples
  * through the membranes as light. The fleet is a plant hall of skids.
+ *
+ * Two records extend the skid with what their electrolyser feeds (skids.ts): a gas fermenter and
+ * a dryer making protein flour (act protein), or a water loop and a methane cracker (act cracker).
  */
 import type * as THREE from "three";
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
-import { type Kit, LOCAL, type Model } from "./kit.ts";
+import { type Kit, LOCAL, type Model, ramp } from "./kit.ts";
+import { cracker, protein } from "./skids.ts";
 
 const N = 28;
 const PITCH = 0.072;
@@ -236,29 +240,48 @@ export default function electrolyser(kit: Kit): Model {
   }
 
   const v = new T.Vector3();
+  const base = { sx: SX, len: L, axis: AXIS, side: SIDE, tanks };
+  const extra =
+    kit.act === "protein"
+      ? protein(kit, root, base)
+      : kit.act === "cracker"
+        ? cracker(kit, root, base)
+        : undefined;
   return {
     root,
-    size: 2.9,
-    start: 3.4,
-    centre: [0, 1.05, 0],
+    size: extra?.size ?? 2.9,
+    start: extra?.start ?? 3.4,
+    centre: extra?.centre ?? [0, 1.05, 0],
     setting: "floor",
     look: [0.72, 0.3],
-    layout: { kind: "grid", spacing: [5.8, 3.5], count: 600, jitter: 0, yaw: "same" },
+    layout: extra?.layout ?? {
+      kind: "grid",
+      spacing: [5.8, 3.5],
+      count: 600,
+      jitter: 0,
+      yaw: "same",
+    },
     update(time, _dt, run, p) {
+      extra?.update(time, run, p);
       const t = time * kit.speed + p * 5;
       memU.uTime.value = t;
       memU.uOn.value = run * kit.fade;
-      // Bubbles rise through the lye and burst at its surface.
-      seeds.forEach(([a, b, c, s], i) => {
+      // Gas comes as the current does: more bubbles, and bigger, as the stack runs up.
+      const gas = ramp(run, 0.02, 0.5);
+      // Bubbles form at the bottom, swell as they rise through the lye and burst at its surface.
+      for (let i = 0; i < seeds.length; i++) {
+        const [a, b, c, s] = seeds[i] as number[];
         const tank = tanks[i % 2] as THREE.Vector3;
         const r = (i % 2 ? 0.22 : 0.27) * Math.sqrt(a as number);
         const th = (b as number) * Math.PI * 2 + t * 0.6;
         const y = ((c as number) + t * 0.35 * (s as number)) % 1;
         v.set(tank.x + Math.cos(th) * r, 0.17 + 0.25 + y * 1.1, tank.z + Math.sin(th) * r);
-        const k = run > 0.05 ? 0.6 + 0.8 * y : 0;
+        // Each bubble stream joins at its own share of the current, growing in over a window.
+        const born = Math.min(1, Math.max(0, (gas - (i / seeds.length) * 0.9) * 10));
+        const k = gas * born * (0.6 + 0.8 * y) * ramp(y, 0, 0.08) * (1 - ramp(y, 0.9, 1));
         mm.makeScale(k, k, k).setPosition(v);
         bubbles.setMatrixAt(i, mm);
-      });
+      }
       bubbles.instanceMatrix.needsUpdate = true;
     },
   };

@@ -97,7 +97,7 @@ export default function engine(kit: Kit): Model {
     extension,
     [0, EXIT, 0],
   );
-  kit.part(extension, [0, -2.2, 0], [0, 0.6, 0], 2);
+  kit.part(extension, [0, -1.0, 0], [0, 0.6, 0], 2);
 
   // The thrust structure: a plate, struts to the gimbal.
   const mount = kit.group(root);
@@ -119,7 +119,7 @@ export default function engine(kit: Kit): Model {
     );
     kit.mesh(strut, m.alu, mount);
   }
-  kit.part(mount, [0, 2.6, 0], [0, 0.8, 0], 0);
+  kit.part(mount, [0, 0.5, 0], [0, 0.8, 0], 0);
 
   // Two turbopumps and their plumbing.
   const pump = (x: number, z: number, r: number, order: number) => {
@@ -225,7 +225,7 @@ export default function engine(kit: Kit): Model {
             float diamonds = 0.6 + 0.4 * pow(max(0.5 + 0.5 * cos(s * ${core ? "22.0" : "9.0"}), 0.0), 3.0);
             float flick = 0.8 + 0.4 * vnoise(vec3(vP.x * 2.0, vP.y * 1.5 + uTime * 9.0, vP.z * 2.0));
             vec3 hot = mix(vec3(1.0, 0.92, 0.8), cColour, ${core ? "0.25" : "0.75"} + 0.25 * s);
-            float k = fade * diamonds * flick * pow(vFace, 1.2) * uOn * ${core ? "2.4" : "0.7"};
+            float k = fade * diamonds * flick * pow(max(vFace, 0.0), 1.2) * uOn * ${core ? "2.4" : "0.7"};
             gl_FragColor = vec4(hot * k, 1.0);
             ${FRAG_TAIL}
           }`,

@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: machine
   focus: A glowing slab of glass drawn down into a bright ribbon that streams out into space.
-  params: { shape: sail, spin: 0.2 }
+  params: { shape: sail, spin: 0.2, act: ribbon }

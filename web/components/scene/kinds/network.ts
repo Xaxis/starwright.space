@@ -7,6 +7,10 @@
  *
  * Params: nodes (up to 5,000), clusters (up to 40), links (0 to 1: how densely nodes and clusters
  * connect beyond the minimum that joins them), pulses (0 to 1: how much traffic runs), shape.
+ *
+ * Over fifty records use this kind, so each draws its own layout from a seed made of its params and
+ * its story: the city the globe's web starts from, the outline of the flat map's continent, where
+ * the worlds stand on their orbits, and the way the camera swings as it pulls back.
  */
 import type * as THREE from "three";
 import { makeEarth, makeRock, makeSky, makeSun } from "../lib/bodies.ts";
@@ -15,7 +19,7 @@ import { makeOrbiters, makeRing, rng } from "../lib/particles.ts";
 import { makeFlow, makeGlows, makeLinks } from "../lib/systems/glow.ts";
 import { makeClock } from "../lib/systems/grow.ts";
 import { logMix, mix, orbitView, ramp, storyBeats, type V3 } from "../lib/systems/kit.ts";
-import type { Kind, View } from "../types.ts";
+import type { Kind, KindContext, View } from "../types.ts";
 
 type Shape = "globe" | "flat" | "system";
 
@@ -65,6 +69,60 @@ const CITIES: [number, number][] = [
   [-79.4, 43.7],
 ];
 
+/** A number from the record: its params and its story's words, so two records never share a seed. */
+function recordSeed(ctx: KindContext): number {
+  const beats = storyBeats(ctx);
+  const text = JSON.stringify(ctx.params) + beats.map((b) => b.title + b.caption).join("|");
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** The worlds other than Earth, lit by a Sun at the origin: a little noise so each reads as itself. */
+const WORLD_VERT = /* glsl */ `
+${VERT_HEAD}
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  vObj = normalize(position);
+  vN = normalize(mat3(modelMatrix) * normal);
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+  ${VERT_TAIL}
+}`;
+
+const WORLD_FRAG = /* glsl */ `
+${FRAG_HEAD}
+uniform vec3 cA;
+uniform vec3 cB;
+uniform float uBands;   // 1 for a cloud-banded world (Venus), 0 for rock
+uniform float uCaps;    // polar caps (Mars)
+uniform vec3 uCam;
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vWorld;
+${NOISE}
+void main() {
+  float n = fbm(vObj * 3.2 + 4.0);
+  float m = mix(smoothstep(0.38, 0.62, n), 0.5 + 0.5 * sin(vObj.y * 9.0 + n * 5.0), uBands);
+  vec3 c = mix(cA, cB, m);
+  c = mix(c, vec3(0.85, 0.86, 0.88), uCaps * smoothstep(0.86, 0.92, abs(vObj.y) + (n - 0.5) * 0.08));
+  vec3 N = normalize(vN);
+  vec3 L = normalize(-vWorld);
+  vec3 V = normalize(uCam - vWorld);
+  float mu = dot(N, L);
+  vec3 lit = c * (max(mu, 0.0) * 1.3 + 0.02);
+  float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.0);
+  lit += c * rim * smoothstep(-0.2, 0.4, mu) * uBands * 0.6;
+  gl_FragColor = vec4(lit, 1.0);
+  ${FRAG_TAIL}
+}`;
+
 const network: Kind = (ctx) => {
   const T = ctx.three;
   const { scene, camera, renderer } = ctx;
@@ -77,7 +135,8 @@ const network: Kind = (ctx) => {
   const share = (x: unknown, d: number) => Math.max(0, Math.min(1, Number(x ?? d)));
   const linkShare = share(ctx.params.links, 0.4);
   const pulseShare = share(ctx.params.pulses, 0.6);
-  const rand = rng(97 + n + C);
+  const seed = recordSeed(ctx);
+  const rand = rng(97 + (seed % 100_000));
   const gauss = () => {
     const u = Math.max(1e-9, rand());
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
@@ -106,11 +165,12 @@ const network: Kind = (ctx) => {
     return new T.Vector3(Math.cos(b) * Math.cos(a), Math.sin(b), -Math.cos(b) * Math.sin(a));
   };
   if (shape === "globe") {
-    // Spread the clusters over the world (each next city the farthest from those chosen), then
-    // light them in order of distance from the first, so the web spreads outward from it.
+    // Start from the record's own city, spread the clusters over the world (each next city the
+    // farthest from those chosen), then light them in order of distance from the first, so the web
+    // spreads outward from it.
     const cities = CITIES.map((c) => ll(c[0], c[1]));
-    const chosen = [cities[0] as THREE.Vector3];
-    const left = cities.slice(1);
+    const left = cities.slice();
+    const chosen = left.splice(seed % cities.length, 1);
     while (chosen.length < Math.min(C, cities.length)) {
       let bi = 0;
       let bd = -1;
@@ -169,7 +229,10 @@ const network: Kind = (ctx) => {
       sysBodies.push(b);
       return b;
     };
-    const earth = body("earth", 1, 0.5, 0.16);
+    // Where the worlds stand on their orbits differs from record to record, within a range that
+    // keeps no two of them straight across the Sun from each other.
+    const jit = () => (rand() - 0.5) * 0.7;
+    const earth = body("earth", 1, 0.5 + jit(), 0.16);
     const moon = {
       name: "moon",
       at: earth.at.clone().add(new T.Vector3(0.42, 0.05, -0.2)),
@@ -179,10 +242,10 @@ const network: Kind = (ctx) => {
     const anchors = [
       earth,
       moon,
-      body("mars", 1.52, 1.5, 0.1),
-      body("ceres", 2.77, 2.4, 0.04),
-      body("venus", 0.72, -0.4, 0.15),
-      body("mercury", 0.39, -1.6, 0.07),
+      body("mars", 1.52, 1.5 + jit(), 0.1),
+      body("ceres", 2.77, 2.4 + jit(), 0.04),
+      body("venus", 0.72, -0.4 + jit(), 0.15),
+      body("mercury", 0.39, -1.6 + jit(), 0.07),
     ];
     for (let c = 0; c < C; c++) {
       let at: THREE.Vector3;
@@ -259,7 +322,8 @@ const network: Kind = (ctx) => {
 
   // --- Links: each node to its nearest earlier neighbour (so every cluster is one tree), extras
   // by the links share, and trunks joining each cluster to the nearest one already lit.
-  type L = { a: number; b: number; w: number };
+  /** lead: the trunk that reaches a new cluster, whose hub lights as it arrives. */
+  type L = { a: number; b: number; w: number; lead?: boolean };
   const local: L[] = [];
   const trunk: L[] = [];
   for (let c = 0; c < C; c++) {
@@ -298,7 +362,7 @@ const network: Kind = (ctx) => {
         (centres[x] as THREE.Vector3).distanceTo(centres[c] as THREE.Vector3) -
         (centres[y] as THREE.Vector3).distanceTo(centres[c] as THREE.Vector3),
     );
-    trunk.push({ a: hub(near[0] as number), b: hub(c), w: 1 });
+    trunk.push({ a: hub(near[0] as number), b: hub(c), w: 1, lead: true });
     for (let e = 1; e < Math.min(near.length, 4); e++) {
       if (rand() < linkShare * 0.8) trunk.push({ a: hub(near[e] as number), b: hub(c), w: 0.8 });
     }
@@ -323,8 +387,13 @@ const network: Kind = (ctx) => {
             ? d * (isTrunk ? 0.32 : 0.18)
             : d * (isTrunk ? 0.16 : 0.25);
       link.set([lift, rand(), l.w], k * 3);
-      const start = Math.max(born[l.a] as number, born[l.b] as number) + 0.004;
-      when.set([start, isTrunk ? 0.07 : 0.025], k * 2);
+      // A lead trunk sets out from the lit web and the new hub lights as it arrives; every other
+      // link draws once both its ends are lit.
+      const draw = isTrunk ? 0.07 : 0.025;
+      const start = l.lead
+        ? Math.max((born[l.a] as number) + 0.01, (born[l.b] as number) - draw)
+        : Math.max(born[l.a] as number, born[l.b] as number) + 0.004;
+      when.set([start, draw], k * 2);
       segs[k] = isTrunk ? 28 : d > 0.08 ? 8 : 4;
     });
     return { from, to, link, born: when, segments: segs };
@@ -387,6 +456,7 @@ const network: Kind = (ctx) => {
         sphere: sphere || shape === "system",
         min: 1.5,
         max: 10,
+        fade: 0.03,
       },
     );
   })();
@@ -406,6 +476,9 @@ const network: Kind = (ctx) => {
     nodeCol.set([c0.r, c0.g, c0.b], i * 3);
   }
   const nodeSize = shape === "system" ? 0.022 : shape === "flat" ? 0.006 : 0.012;
+  // A far crowd of thousands fades toward a haze instead of a white blot (a few dozen nodes keep
+  // their full light); each node flares as it joins.
+  const haze = Math.max(0.4, Math.min(1, 1.15 - n / 3000));
   const nodes = makeGlows(ctx, clock, {
     position: pos,
     grow: nodeGrow,
@@ -414,21 +487,28 @@ const network: Kind = (ctx) => {
     min: 1.6,
     max: 18,
     twinkle: 0.35,
+    flare: 0.7,
+    haze,
   });
+  // Hubs as large as their clusters: a few great ones and many small, as networks grow.
   const hubPos = new Float32Array(C * 3);
   const hubGrow = new Float32Array(C * 2);
+  const hubScale = new Float32Array(C);
   for (let c = 0; c < C; c++) {
     hubPos.set(pos.subarray(hub(c) * 3, hub(c) * 3 + 3), c * 3);
-    hubGrow.set([born[hub(c)] as number, 0.03], c * 2);
+    hubGrow.set([born[hub(c)] as number, 0.04], c * 2);
+    hubScale[c] = 0.55 + 0.9 * Math.sqrt((sizes[c] as number) / maxSize);
   }
   const hubs = makeGlows(ctx, clock, {
     position: hubPos,
     grow: hubGrow,
     colour: accent.clone().lerp(white, 0.4).multiplyScalar(1.6),
     size: nodeSize * 3.5,
+    scale: hubScale,
     min: 3,
     max: 60,
     twinkle: 0.2,
+    flare: 0.6,
   });
 
   const web = new T.Group();
@@ -470,10 +550,21 @@ const network: Kind = (ctx) => {
       }
     }
   } else if (shape === "flat") {
+    // Each cluster pulls land up under it (so none sits in the sea) and, once it starts to light,
+    // a soft pool of the record's colour spreads on the ground beneath it.
     const blobs = centres.map((c, i) => new T.Vector3(c.x, c.z, (spreads[i] as number) * 3 + 0.08));
+    const starts = centres.map((_, i) => tStart[i] as number);
     while (blobs.length < 40) blobs.push(new T.Vector3(99, 99, 0));
+    while (starts.length < 40) starts.push(99);
     const mapGeo = new T.PlaneGeometry(6, 6, 1, 1);
     mapGeo.rotateX(-Math.PI / 2);
+    const mapU = {
+      uBlobs: { value: blobs },
+      uStart: { value: starts },
+      uClock: { value: 0 },
+      uShift: { value: new T.Vector2(((seed >>> 8) % 997) / 37, ((seed >>> 18) % 991) / 41) },
+      cAccent: { value: accent },
+    };
     const mapMat = new T.ShaderMaterial({
       vertexShader: /* glsl */ `
         ${VERT_HEAD}
@@ -487,36 +578,48 @@ const network: Kind = (ctx) => {
       fragmentShader: /* glsl */ `
         ${FRAG_HEAD}
         uniform vec3 uBlobs[40];
+        uniform float uStart[40];
+        uniform float uClock;
+        uniform vec2 uShift;
         uniform vec3 cAccent;
         varying vec3 vW;
         ${NOISE}
         void main() {
           vec2 p = vW.xz;
-          // A continent: broad noise, pulled up under every cluster so none sits in the sea.
-          float land = fbm(vec3(p * 1.6, 1.0)) + 0.32 * (1.0 - smoothstep(0.6, 1.7, length(p * vec2(0.85, 1.2))));
+          // A continent of the record's own outline: broad noise, raised toward the middle.
+          float land = fbm(vec3(p * 1.6 + uShift, 1.0)) + 0.32 * (1.0 - smoothstep(0.6, 1.7, length(p * vec2(0.85, 1.2))));
+          float pool = 0.0;
           for (int i = 0; i < 40; i++) {
             vec3 b = uBlobs[i];
-            land += 0.25 * (1.0 - smoothstep(0.3, 1.0, length(p - b.xy) / max(b.z, 1e-3)));
+            float d = length(p - b.xy) / max(b.z, 1e-3);
+            land += 0.25 * (1.0 - smoothstep(0.3, 1.0, d));
+            float lit = smoothstep(uStart[i] - 0.05, uStart[i] + 0.25, uClock);
+            pool += lit * exp(-d * d * 4.0);
           }
           float shore = smoothstep(0.6, 0.62, land);
           float coast = 1.0 - smoothstep(0.0, 0.012, abs(land - 0.61));
           vec2 g = abs(fract(p * 10.0 + 0.5) - 0.5) / fwidth(p * 10.0);
           float grid = 1.0 - smoothstep(0.0, 1.2, min(g.x, g.y));
           vec3 sea = vec3(0.004, 0.008, 0.02);
-          vec3 ground = vec3(0.014, 0.017, 0.024) * (0.7 + 0.6 * fbm(vec3(p * 9.0, 2.0)));
+          vec3 ground = vec3(0.014, 0.017, 0.024) * (0.7 + 0.6 * fbm(vec3(p * 9.0 + uShift, 2.0)));
           vec3 c = mix(sea, ground, shore);
-          c += cAccent * coast * 0.06 + vec3(0.25, 0.35, 0.6) * grid * 0.018 * (1.0 - shore * 0.5);
+          pool = min(pool, 1.0);
+          c += cAccent * coast * (0.06 + 0.08 * pool) + vec3(0.25, 0.35, 0.6) * grid * 0.018 * (1.0 - shore * 0.5);
+          c += cAccent * pool * 0.018 * (0.5 + 0.5 * shore);
           float edge = 1.0 - smoothstep(1.6, 2.8, length(p));
           gl_FragColor = vec4(c * edge, 1.0);
           ${FRAG_TAIL}
         }`,
-      uniforms: { uBlobs: { value: blobs }, cAccent: { value: accent } },
+      uniforms: mapU,
     });
     const mapMesh = new T.Mesh(mapGeo, mapMat);
     scene.add(mapMesh);
     disposers.push(() => {
       mapGeo.dispose();
       mapMat.dispose();
+    });
+    updaters.push(() => {
+      mapU.uClock.value = clock.uBuilt.value;
     });
     scene.add(web);
   } else {
@@ -559,13 +662,33 @@ const network: Kind = (ctx) => {
         scene.add(r.mesh);
         disposers.push(() => r.dispose());
       } else {
-        const geo = new T.SphereGeometry(b.r, 32, 16);
-        const mat = new T.MeshStandardMaterial({
-          color: b.name === "mars" ? "#b5552e" : b.name === "venus" ? "#e0c48a" : "#8a8178",
-          roughness: 0.9,
+        const geo = new T.SphereGeometry(b.r, 48, 24);
+        const look =
+          b.name === "mars"
+            ? { a: "#b5552e", b: "#5e2a18", bands: 0, caps: 1 }
+            : b.name === "venus"
+              ? { a: "#e8d3a2", b: "#c9a66b", bands: 1, caps: 0 }
+              : { a: "#8a8178", b: "#4e4842", bands: 0, caps: 0 };
+        const u = {
+          cA: { value: new T.Color(look.a) },
+          cB: { value: new T.Color(look.b) },
+          uBands: { value: look.bands },
+          uCaps: { value: look.caps },
+          uCam: { value: new T.Vector3() },
+        };
+        const mat = new T.ShaderMaterial({
+          vertexShader: WORLD_VERT,
+          fragmentShader: WORLD_FRAG,
+          uniforms: u,
         });
         const mesh = new T.Mesh(geo, mat);
         mesh.position.copy(b.at);
+        // Each turns slowly on its own axis, Venus backwards.
+        const turnRate = b.name === "venus" ? -0.01 : 0.03;
+        updaters.push((time) => {
+          mesh.rotation.y = time * turnRate;
+          camera.getWorldPosition(u.uCam.value);
+        });
         scene.add(mesh);
         disposers.push(() => {
           geo.dispose();
@@ -573,9 +696,6 @@ const network: Kind = (ctx) => {
         });
       }
     }
-    const light = new T.PointLight("#fff2dc", 6, 0, 0);
-    scene.add(light);
-    scene.add(new T.AmbientLight("#334", 0.4));
     scene.add(web);
   }
 
@@ -585,43 +705,56 @@ const network: Kind = (ctx) => {
     (23.44 * Math.PI) / 180,
   );
   const turn = (p: number) => spinStart + ramp(p, 0, 1) * 2.4;
-  const world0 = new T.Vector3();
+  // The record's own swing: which way the camera turns as it pulls back, and from where.
+  const camRand = rng(seed ^ 0x5bd1e995);
+  const swing = camRand() < 0.5 ? -1 : 1;
+  const azFlat = 0.95 + (camRand() - 0.5) * 1.6;
+  const e0 = centres[0] as THREE.Vector3;
+  const azSystem = Math.atan2(e0.z, e0.x) + swing * (0.3 + 0.3 * camRand());
+  const yAxis = new T.Vector3(0, 1, 0);
+  const axis = yAxis.clone().applyQuaternion(tiltQ);
+  const w0 = new T.Vector3();
+  const east = new T.Vector3();
+  const north = new T.Vector3();
+  const dir = new T.Vector3();
+  const tgt = new T.Vector3();
+  const cam = new T.Vector3();
   const pose = (p: number): View => {
     const k = ramp(p, 0, 0.8);
     if (shape === "globe") {
-      world0
-        .copy(centres[0] as THREE.Vector3)
-        .applyAxisAngle(new T.Vector3(0, 1, 0), turn(p))
-        .applyQuaternion(tiltQ);
-      // Close: above the first cluster, looking across it; far: the whole night side.
-      const close = world0
-        .clone()
-        .multiplyScalar(1.12)
-        .add(new T.Vector3(0, 0.22, 0))
-        .add(
-          world0
-            .clone()
-            .cross(new T.Vector3(0, 1, 0))
-            .normalize()
-            .multiplyScalar(0.2),
-        );
-      const d = logMix(close.distanceTo(world0), 3.9, k);
-      const dir = close.clone().sub(world0).normalize().lerp(camDir, k).normalize();
-      const target = world0.clone().multiplyScalar(1 - k);
-      const position = target.clone().addScaledVector(dir, d);
+      w0.copy(e0).applyAxisAngle(yAxis, turn(p)).applyQuaternion(tiltQ);
+      // Close: above the first cluster, on its equator side, looking across it toward the pole so
+      // the curve of the Earth shows beyond it; far: the whole night side. The camera pulls back
+      // on a sphere round the Earth's centre whose radius grows from the close view's, so however
+      // far the start city is from the night side's middle it never passes through the planet.
+      east.crossVectors(axis, w0).normalize();
+      north.crossVectors(w0, east);
+      const hemi = w0.dot(axis) >= 0 ? 1 : -1;
+      cam
+        .copy(w0)
+        .multiplyScalar(1.2)
+        .addScaledVector(north, -0.18 * hemi)
+        .addScaledVector(east, 0.08 * swing);
+      const r0 = cam.length();
+      dir.copy(cam).divideScalar(r0).lerp(camDir, k).normalize();
+      cam.copy(dir).multiplyScalar(logMix(r0, 3.9, k));
+      tgt.copy(w0).multiplyScalar(1 - k);
+      // Zoom limits as shares of the distance (always below and above it: a limit that clamps the
+      // camera every frame keeps the scene from ever settling), and never close enough to enter
+      // the planet.
+      const dist = cam.distanceTo(tgt);
       return {
-        position: [position.x, position.y, position.z],
-        target: [target.x, target.y, target.z],
-        near: 1.15,
-        far: 8,
+        position: [cam.x, cam.y, cam.z],
+        target: [tgt.x, tgt.y, tgt.z],
+        near: Math.min(dist * 0.9, Math.max(dist * 0.3, 1.08 - tgt.length())),
+        far: dist * 3,
       };
     }
-    const c0v = centres[0] as THREE.Vector3;
-    const target: V3 = [c0v.x * (1 - k), 0, c0v.z * (1 - k)];
-    const az = mix(0.95, 1.7, ramp(p, 0, 1));
+    const target: V3 = [e0.x * (1 - k), 0, e0.z * (1 - k)];
+    const turnBy = swing * 0.75 * ramp(p, 0, 1);
     if (shape === "flat")
-      return orbitView(target, logMix(0.3, 3.1, k), az, mix(0.38, 0.95, k), 0.15, 3);
-    return orbitView(target, logMix(1.2, 21, k), az, mix(0.32, 0.85, k), 0.1, 3);
+      return orbitView(target, logMix(0.3, 3.1, k), azFlat + turnBy, mix(0.38, 0.95, k), 0.15, 3);
+    return orbitView(target, logMix(1.2, 21, k), azSystem + turnBy, mix(0.32, 0.85, k), 0.1, 3);
   };
 
   const size = new T.Vector2();

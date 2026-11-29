@@ -86,4 +86,4 @@ risks: >-
 scene:
   kind: machine
   focus: A bright sheet of metal sailing in from the asteroid belt, its own cargo.
-  params: { shape: sail, spin: 0.2 }
+  params: { shape: sail, spin: 0.2, act: freight }
