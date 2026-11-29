@@ -1241,13 +1241,13 @@ const habitat: Kind = (ctx) => {
                   .setY(mix(a.y, b.y, t) + lift * 4 * t * (1 - t));
               });
             const legs = [
-              { points: arc(recycler, reactorTop, 0.2), colour: "#d8b070", born: 0.38 },
-              { points: arc(reactorTop, plants, 0.25), colour: "#4cc3ff", born: 0.46 },
-              { points: arc(plants, recycler, 0.22), colour: "#bff5d8", born: 0.54 },
+              { points: arc(recycler, reactorTop, 0.2), colour: "#d8b070", born: 0.33 },
+              { points: arc(reactorTop, plants, 0.25), colour: "#4cc3ff", born: 0.41 },
+              { points: arc(plants, recycler, 0.22), colour: "#bff5d8", born: 0.49 },
               {
                 points: arc(reactorTop, pile.clone().setY(0.08), 0.12),
                 colour: "#ffb070",
-                born: 0.42,
+                born: 0.37,
               },
             ].map((l, i) => {
               const r = makeRibbons(ctx, [{ points: l.points, born: l.born, seed: i * 0.3 }], {
@@ -1263,7 +1263,7 @@ const habitat: Kind = (ctx) => {
             });
             const stops = makeDots(ctx, {
               positions: [recycler, plants].flatMap((v) => [v.x, v.y + 0.04, v.z]),
-              born: [0.38, 0.46],
+              born: [0.33, 0.41],
               colour: "#9fffb0",
               colourB: "#ffffff",
               size: 0.035,
@@ -1303,11 +1303,11 @@ const habitat: Kind = (ctx) => {
               // The reactor goes in after the recycler; regolith starts coming in, then the loop
               // closes stop by stop and the metal piles up for the rest of the story.
               step(p: number, time: number, px: number) {
-                drumGrow(ramp(p, 0.2, 0.3));
-                hopperGrow(ramp(p, 0.26, 0.32));
-                glow.setOn(0, ramp(p, 0.3, 0.36) * (0.85 + 0.15 * Math.sin(time * 2.2)));
+                drumGrow(ramp(p, 0.15, 0.25));
+                hopperGrow(ramp(p, 0.21, 0.27));
+                glow.setOn(0, ramp(p, 0.25, 0.31) * (0.85 + 0.15 * Math.sin(time * 2.2)));
                 glow.update(time, px);
-                feed.on.value = ramp(p, 0.3, 0.4);
+                feed.on.value = ramp(p, 0.25, 0.35);
                 feed.update(time, px);
                 for (const r of legs) {
                   r.built.value = p;
@@ -1316,7 +1316,7 @@ const habitat: Kind = (ctx) => {
                 stops.built.value = p;
                 stops.update(time, px);
                 for (let i = 0; i < INGOTS; i++)
-                  ingotGrow.set(i, ramp(p, 0.45 + i * 0.035, 0.48 + i * 0.035));
+                  ingotGrow.set(i, ramp(p, 0.4 + i * 0.035, 0.43 + i * 0.035));
               },
               dispose() {
                 glow.dispose();
@@ -1354,10 +1354,14 @@ const habitat: Kind = (ctx) => {
         shots: [
           { at: 0, d: 2.6, az: 1.42, el: 0.32, target: [0, 0.35, 0] },
           // With the regolith reactor the camera comes in over the loop as it closes, looking
-          // down past the centrifuge onto the recycler, the reactor, the plants and the ingots.
-          leach
-            ? { at: 0.6, d: 1.9, az: 1.3, el: 0.95, target: [0.05, 0.1, -0.3] }
-            : { at: 0.45, d: 4, az: 1.3, el: 0.42, target: [0, 0.3, 0] },
+          // down past the centrifuge onto the recycler, the reactor, the plants and the ingots,
+          // then draws back to the whole dome in time to rest there for the last tenth.
+          ...((leach
+            ? [
+                { at: 0.5, d: 1.9, az: 1.3, el: 0.95, target: [0.05, 0.1, -0.3] },
+                { at: 0.9, d: 6.2, az: 1.15, el: 0.36, target: [0, 0.5, 0] },
+              ]
+            : [{ at: 0.45, d: 4, az: 1.3, el: 0.42, target: [0, 0.3, 0] }]) as Shot[]),
           { at: 1, d: 6.2, az: 1.15, el: 0.36, target: [0, 0.5, 0] },
         ],
         spinner,

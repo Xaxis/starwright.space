@@ -1348,19 +1348,23 @@ function sail(env: LaunchEnv): Rig {
       north.clone().multiplyScalar(0.8).addScaledVector(e, -0.45).addScaledVector(n, 0.3),
       home.clone().addScaledVector(way, 0.06),
     ),
+    // Aimed a little below the sails' run, so the day side fills the lower part of the frame as
+    // the camera draws back; aimed at the run itself, the Earth slid down to a sliver at the
+    // bottom edge and the frame went nearly black.
     shot(
       0.45,
       1.4,
       north.clone().multiplyScalar(0.85).addScaledVector(e, -0.2).addScaledVector(n, 0.4),
-      home.clone().addScaledVector(way, 0.6),
+      home.clone().addScaledVector(way, 0.6).addScaledVector(n, -0.3),
     ),
     // The last shot looks back over the station at the Earth below it, the beams running out
-    // past the edge of the frame toward the far world.
+    // past the edge of the frame toward the far world; close enough that the Earth carries the
+    // frame.
     shot(
       1,
-      6.5,
+      5,
       north.clone().multiplyScalar(0.8).addScaledVector(e, 0.1).addScaledVector(n, 0.55),
-      home.clone().addScaledVector(way, 2).addScaledVector(n, -0.8),
+      home.clone().addScaledVector(way, 2).addScaledVector(n, -1.1),
     ),
   ];
   const pos = new T.Vector3();

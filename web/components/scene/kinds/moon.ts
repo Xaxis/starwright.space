@@ -682,13 +682,15 @@ const moon: Kind = (ctx) => {
       up.clone().multiplyScalar(0.8).addScaledVector(n0, -0.55).addScaledVector(e0, 0.1),
     );
     const [a2, b2] = azel(toWorld(ll(T, 8, -4)));
-    const [a3, b3] = azel(toWorld(ll(T, -10, -15)));
+    // The last view stands west of the bases, toward the Sun, so the terminator runs near the
+    // middle of the disc: the day side carries the frame while the bases glow in the night half.
+    const [a3, b3] = azel(toWorld(ll(T, -30, -15)));
     const mid = base0.clone().multiplyScalar(0.35);
     shots = [
       { at: 0, d: 0.1, az: a0, el: b0, target: T0 },
       { at: 0.34, d: 0.7, az: a1, el: b1, target: T0 },
       { at: 0.65, d: 2.6, az: a2, el: b2, target: [mid.x, mid.y, mid.z] },
-      { at: 1, d: 4.3, az: a3, el: b3, target: [0, 0, 0] },
+      { at: 1, d: 3.6, az: a3, el: b3, target: [0, 0, 0] },
     ];
   } else if (pole) {
     // From the Sun's side, low across the crater: the floor dark below, the far wall's crest lit
