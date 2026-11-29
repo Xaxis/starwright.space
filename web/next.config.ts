@@ -24,8 +24,9 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: workspaceRoot,
   // The model is TypeScript source in the workspace.
   transpilePackages: ["@starwright/core"],
-  // data/ is read at build time; trace it so every page can.
-  outputFileTracingIncludes: { "/**": ["../data/**", "../core/src/**"] },
+  // data/ is read at build time, and by the lab on request. Trace it, and the pnpm-workspace.yaml
+  // that core/src/load.ts finds the root by, so a server function can read it too.
+  outputFileTracingIncludes: { "/**": ["../data/**", "../core/src/**", "../pnpm-workspace.yaml"] },
   async headers() {
     return [
       {

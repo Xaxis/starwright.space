@@ -17,7 +17,8 @@
 # A deploy counts only when a production domain proves it:
 #   - / answers 200 with the security headers and this commit's build marker;
 #   - its share card, icons, stylesheet, manifest, robots and sitemap answer with their types;
-#   - every page in the sitemap answers 200, and a missing page is a 404.
+#   - every page in the sitemap answers 200, the scene lab (rendered on request, so it reads data/
+#     at run time) answers 200, and a missing page is a 404.
 # A custom domain whose DNS does not point at Vercel yet is skipped with the records it needs; the
 # project's vercel.app domain is always checked.
 #
@@ -203,6 +204,12 @@ for domain in "${live[@]}"; do
     pages=$((pages + 1))
   done <"$work/paths"
   echo "  ok  all $pages pages in the sitemap answer 200"
+  checks=$((checks + 1))
+
+  # The lab is the one page rendered on request: it proves the server function can read data/.
+  code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$url/lab/machine")"
+  [[ "$code" == 200 ]] || fail "$url/lab/machine returned $code"
+  echo "  ok  $url/lab/machine (200, rendered on request)"
   checks=$((checks + 1))
 
   code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$url/no-such-page")"

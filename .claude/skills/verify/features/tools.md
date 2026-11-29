@@ -38,6 +38,8 @@ Proves it when: style prints `style ok (N files)`; shot prints a JSON line with 
 
 ## Gotchas
 
+- The scene lab (`/lab/[kind]`) is the only page rendered on request, so it is the only one that reads `data/` inside a Vercel function. `core/src/load.ts` finds the workspace root by walking up to `pnpm-workspace.yaml`, so `web/next.config.ts` traces that file with `data/` and `core/src/`; without it every lab URL answered 500 in production while every sitemap page passed. `tools/deploy.sh` now fetches `/lab/machine` and fails on anything but 200.
+
 - `tools/deploy.sh` without `--check` ships to production: run it only to deploy. It deploys HEAD, not the working tree.
 - `VERCEL_TOKEN` comes from `.env` (git-ignored); never put it on a command line.
 - The live site is starwright.space (www redirects to it); the deploy checks it and the project's vercel.app address. `STARWRIGHT_APEX=` (empty) deploys without the custom domain.
