@@ -30,7 +30,7 @@ const VARIANTS: [number, number][] = [
   [-0.3, -0.4],
 ];
 
-interface Hand {
+export interface Hand {
   /** Moves and turns as the hand works; its origin is the palm's centre. */
   rig: THREE.Group;
   curl(g: number): void;
@@ -38,7 +38,9 @@ interface Hand {
   wrist: THREE.Vector3;
 }
 
-function makeHand(
+/** A hand, palm down with its fingers along +z, that closes round a block under its palm (the
+ * teach act puts one on a robot arm). */
+export function makeHand(
   kit: Kit,
   parent: THREE.Object3D,
   at: [number, number, number],
@@ -265,7 +267,8 @@ export default function hands(kit: Kit): Model {
       work(robot, blocks[1] as THREE.Mesh, X, c - lag);
       sensorMat.emissiveIntensity = power * (0.6 + 2.2 * g);
       arcMat.emissiveIntensity = 0.35 * power;
-      for (const [k, s] of pulses.entries()) {
+      for (let k = 0; k < pulses.length; k++) {
+        const s = pulses[k] as (typeof pulses)[number];
         const at = MOVES[k] as number;
         const t = c < at ? -1 : (c - (Math.floor(c - at) + at)) / lag;
         const on = t >= 0 && t <= 1 ? Math.sin(Math.PI * t) : 0;

@@ -6,6 +6,11 @@
  * out: it dims, its pieces drift apart and go grey; then the pieces gather back, the machine
  * relights with a flash and goes on working while the next one tires. The fleet is a plant of
  * reactors.
+ *
+ * In the flow act (cell-free biomanufacturing) nothing wears out. The machines sit along a strand
+ * of DNA, the template they read, and each draws in feed and spins out a protein chain, bead by
+ * bead; the finished chains fold, drift to the outlet and stream down to the flask. There are no
+ * cells anywhere in the tube, only the machinery.
  */
 import type * as THREE from "three";
 import { type Kit, type Model, phase, ramp } from "./kit.ts";
@@ -19,8 +24,9 @@ const M = 7;
 const K = 7;
 const mod = (a: number, b: number) => ((a % b) + b) % b;
 
-export default function reactor(kit: Kit): Model {
+export default function reactor(kit: Kit, mode: "rebuild" | "flow" = "rebuild"): Model {
   const { T, m } = kit;
+  const flowing = mode === "flow";
   const root = new T.Group();
   const clock = phase();
   const solo = <O extends THREE.Object3D>(o: O) => {
@@ -180,16 +186,43 @@ export default function reactor(kit: Kit): Model {
   });
   const pieces = inst(kit.keep(new T.IcosahedronGeometry(1, 1)), pieceMat, M * K);
   root.add(pieces);
+  const template: THREE.Mesh[] = [];
   const home: THREE.Vector3[] = [];
   const centres: THREE.Vector3[] = [];
   const out: THREE.Vector3[] = [];
   const axes: THREE.Vector3[] = [];
   const radii: number[] = [];
+  // The template's turn, and how far it winds round the tube's axis; flowing machines sit on it.
+  const helix = (x: number, k: number) => k * 2.2 * Math.PI * (x + 0.95);
   for (let j = 0; j < M; j++) {
     const x = -0.85 + (j / (M - 1)) * 1.7;
-    const a = kit.rand() * Math.PI * 2;
-    const r = 0.1 + kit.rand() * 0.16;
+    const a = flowing ? helix(x, 1) : kit.rand() * Math.PI * 2;
+    const r = flowing ? 0.07 : 0.1 + kit.rand() * 0.16;
     centres.push(new T.Vector3(x, AX + Math.cos(a) * r, Math.sin(a) * r));
+  }
+  if (flowing) {
+    // The DNA template: two thin strands winding along the tube, which the machines read. It
+    // grows in from the inlet as the reactor is filled.
+    const strand = (off: number) => {
+      const pts: [number, number, number][] = [];
+      for (let i = 0; i <= 64; i++) {
+        const x = -0.95 + (i / 64) * 1.9;
+        const a = helix(x, 1) + off;
+        pts.push([x, AX + Math.cos(a) * 0.05, Math.sin(a) * 0.05]);
+      }
+      return pts;
+    };
+    const dnaMat = kit.std({
+      color: "#c9d6e8",
+      roughness: 0.4,
+      emissive: "#9fb8ff",
+      emissiveIntensity: 0.25,
+    });
+    for (const off of [0, Math.PI * 0.8]) {
+      const t = kit.mesh(kit.tube(strand(off), 0.008, 96, 5), dnaMat, root);
+      t.userData.noGhost = true;
+      template.push(t);
+    }
   }
   for (let k = 0; k < K; k++) {
     const big = k < 4;
@@ -212,10 +245,14 @@ export default function reactor(kit: Kit): Model {
   );
 
   // Product leaving the working machines for the outlet, and feed coming in at the inlet.
-  const NP = kit.count(40, 16);
+  // Flowing, every machine needs at least one chain of L beads, however low the detail.
+  const NP = flowing ? Math.max(M * 5, kit.count(40, 16)) : kit.count(40, 16);
   const NF = kit.count(16, 8);
   const dot = kit.keep(new T.SphereGeometry(1, 8, 6));
   const productMat = kit.keep(new T.MeshBasicMaterial({ color: kit.accent.clone() }));
+  // Flowing, the product is chains of L beads, one chain per seed set.
+  const L = 5;
+  const NC = Math.floor(NP / L);
   const feedMat = kit.keep(new T.MeshBasicMaterial({ color: "#d8d2c0" }));
   const product = inst(dot, productMat, NP);
   const feed = inst(dot, feedMat, NF);
@@ -231,19 +268,65 @@ export default function reactor(kit: Kit): Model {
   const grey = new T.Color("#55585e");
   const lit = kit.accent.clone().lerp(new T.Color("#ffffff"), 0.35);
 
+  // Flowing: each chain is made bead by bead at its machine, pushed out as it grows, folds up as
+  // it drifts to the outlet, and leaves down the product line to the flask.
+  const anchor = new T.Vector3();
+  const outward = new T.Vector3();
+  const outlet = outLine.getPointAt(0, new T.Vector3());
+  const chains = (c: number, flow: number) => {
+    for (let n = 0; n < NC; n++) {
+      const [a, b] = pSeeds[n] as number[];
+      const s = mod(c * 1.1 + (a as number), 1);
+      const cen = centres[n % M] as THREE.Vector3;
+      outward.set(0.35, cen.y - AX, cen.z).normalize();
+      const made = Math.min(L, (s / 0.3) * L);
+      const fold = ramp(s, 0.34, 0.56);
+      if (s < 0.78) {
+        anchor.copy(cen).addScaledVector(outward, 0.05);
+        const k = ramp(s, 0.34, 0.78);
+        anchor.lerp(outlet, k);
+        anchor.y += Math.sin(k * Math.PI) * 0.12 * ((b as number) - 0.5);
+      } else outLine.getPointAt(ramp(s, 0.78, 1), anchor);
+      for (let l = 0; l < L; l++) {
+        const i = n * L + l;
+        const along = 0.032 * Math.max(0, made - l);
+        const ang = l * 2.4 + s * 3;
+        v.copy(outward)
+          .multiplyScalar(along * (1 - fold))
+          .add(anchor);
+        v.x += Math.cos(ang) * 0.022 * fold;
+        v.y += Math.sin(ang) * 0.018 * fold;
+        v.z += Math.sin(l * 1.3 + s * 2) * 0.022 * fold;
+        const size = 0.017 * flow * ramp(made - l, 0, 0.6) * (1 - ramp(s, 0.95, 1));
+        sc.setScalar(Math.max(1e-4, size));
+        product.setMatrixAt(i, mm.compose(v, q.identity(), sc));
+      }
+    }
+    sc.setScalar(1e-4);
+    for (let i = NC * L; i < NP; i++) product.setMatrixAt(i, mm.compose(v, q.identity(), sc));
+  };
+
   return {
     root,
     size: 2.4,
     centre: [0.2, 0.95, 0],
     setting: "floor",
-    look: [0.85, 0.3],
+    // Flowing, the camera comes in lower and from the inlet's side, along the template.
+    look: flowing ? [0.55, 0.2] : [0.85, 0.3],
     layout: { kind: "grid", spacing: [4.8, 2.8], count: 640, jitter: 0, yaw: "same" },
     update(time, _dt, run, p) {
       const power = kit.fade * (0.3 + 0.7 * run);
       const c = clock(time, 0.07 * kit.speed * run) + 2.5 * Math.max(0, (p - 0.2) / 0.8);
       // The machines appear as the reactor is filled, and only start to tire once it is running.
       const born = ramp(p, 0.14, 0.26);
-      const tire = ramp(p, 0.26, 0.34);
+      // Flowing, nothing wears out: the machines only work.
+      const tire = flowing ? 0 : ramp(p, 0.26, 0.34);
+      // The template reads in from the inlet as the reactor fills.
+      const strand = ramp(p, 0.08, 0.22);
+      for (const t of template) {
+        const n = t.geometry.index?.count ?? 0;
+        t.geometry.setDrawRange(0, Math.floor((n * strand) / 30) * 30);
+      }
       let working = 0;
       for (let j = 0; j < M; j++) {
         const f = mod(c * 0.9 + j / M + 0.37 * j, 1);
@@ -287,19 +370,21 @@ export default function reactor(kit: Kit): Model {
 
       // Product: from among the machines, out through the cap and down the line to the flask.
       const flow = ramp(p, 0.2, 0.32) * (0.4 + 0.6 * (working / M));
-      for (let i = 0; i < NP; i++) {
-        const [a, b, d] = pSeeds[i] as number[];
-        const s = mod(c * 2 + (a as number), 1);
-        if (s < 0.7) {
-          const k = s / 0.7;
-          const r = 0.32 * (b as number) * (1 - ramp(k, 0.75, 1));
-          const ang = (d as number) * Math.PI * 2 + k * 2;
-          v.set(-0.7 + k * (outX + 0.7), AX + Math.cos(ang) * r, Math.sin(ang) * r);
-        } else outLine.getPointAt(ramp(s, 0.7, 1), v);
-        const size = 0.02 * flow * ramp(s, 0, 0.08) * (1 - ramp(s, 0.95, 1));
-        sc.setScalar(Math.max(1e-4, size));
-        product.setMatrixAt(i, mm.compose(v, q.identity(), sc));
-      }
+      if (flowing) chains(c, flow);
+      else
+        for (let i = 0; i < NP; i++) {
+          const [a, b, d] = pSeeds[i] as number[];
+          const s = mod(c * 2 + (a as number), 1);
+          if (s < 0.7) {
+            const k = s / 0.7;
+            const r = 0.32 * (b as number) * (1 - ramp(k, 0.75, 1));
+            const ang = (d as number) * Math.PI * 2 + k * 2;
+            v.set(-0.7 + k * (outX + 0.7), AX + Math.cos(ang) * r, Math.sin(ang) * r);
+          } else outLine.getPointAt(ramp(s, 0.7, 1), v);
+          const size = 0.02 * flow * ramp(s, 0, 0.08) * (1 - ramp(s, 0.95, 1));
+          sc.setScalar(Math.max(1e-4, size));
+          product.setMatrixAt(i, mm.compose(v, q.identity(), sc));
+        }
       product.instanceMatrix.needsUpdate = true;
       productMat.color.copy(kit.accent).multiplyScalar(1.4 * power);
       // Feed: down the line into the inlet, then spreading among the machines until it is used.

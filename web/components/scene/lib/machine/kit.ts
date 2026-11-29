@@ -48,6 +48,10 @@ export interface Layout {
   scale?: [number, number];
   /** line: the axis. */
   axis?: Vec;
+  /** grid and volume: the body as a ball of radius r about the point at, in the machine's frame.
+   * A place whose ball would cut into the machine's or a nearer copy's is passed over, so tumbling
+   * copies never pass through each other and the spacing can stay tight. */
+  clear?: { r: number; at: Vec };
 }
 
 export interface Model {
@@ -67,6 +71,11 @@ export interface Model {
   /** Radius of the machine as it stands at progress p, for one that changes size through the
    * story (a sail unfurling): the opening shots frame what is actually there. */
   reach?(p: number): number;
+  /** How strong the stage's own lights stand at progress p, as a share of their usual strength,
+   * for a story in which night falls or ends. An act that dims them brings its own Sun. */
+  daylight?(p: number): number;
+  /** Set when the act draws its own Sun in the sky, so the stage leaves its own out. */
+  ownSun?: boolean;
   /** Called every frame. run: 0 still to 1 at full work; p: the story's progress. */
   update(time: number, dt: number, run: number, p: number): void;
   dispose?(): void;

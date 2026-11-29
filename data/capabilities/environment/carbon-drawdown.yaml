@@ -46,4 +46,4 @@ inventions: [shaded-sink]
 scene:
   kind: field
   focus: Rows of air-capture towers and rock-spread fields drawing carbon from the sky.
-  params: { unit: tower, count: 800, terrain: plain }
+  params: { unit: tower, count: 800, terrain: plain, rock: true }

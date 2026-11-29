@@ -40,4 +40,4 @@ inventions: [relay-hydrogen-airline]
 scene:
   kind: machine
   focus: A turbofan running on fuel made from sunlight and air.
-  params: { shape: engine, spin: 0.7 }
+  params: { shape: engine, spin: 0.7, act: turbofan }

@@ -15,6 +15,7 @@
 import type * as THREE from "three";
 import hands from "./hands.ts";
 import { type Kit, type Model, mix, phase, ramp } from "./kit.ts";
+import teach from "./teach.ts";
 
 const SHOULDER: [number, number, number] = [0.12, 1.06, 0];
 const LOWER = 1.25;
@@ -127,6 +128,8 @@ const reachUp = (j2: number, j3: number) =>
 export default function arm(kit: Kit): Model {
   // Two hands, one gloved and one a robot's, share the arm's place in the data, not its links.
   if (kit.act === "mirror") return hands(kit);
+  // Two arms with hands, one learning a task and teaching it to the other, are teach.ts.
+  if (kit.act === "teach") return teach(kit);
   const act = kit.act === "fence" || kit.act === "test" ? kit.act : "";
   const cycle = CYCLES[act] as Cycle;
   const { T, m } = kit;

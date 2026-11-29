@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: machine
   focus: A pressure bell clamped to a metal asteroid, its decomposer outside laying down bright metal shells.
-  params: { shape: vehicle, spin: 0.1 }
+  params: { shape: vehicle, spin: 0.1, act: burrow }

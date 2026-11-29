@@ -6,11 +6,26 @@
  * divides, it pinches in two and the daughters part; then the camera pulls back through a colony
  * doubling around it to a living mat: a biofilm, a leaf, a tissue, a bloom or a firing network.
  *
+ * An act shows what a record's cell does instead (lib/matter/cellacts.ts): an aged cell restored
+ * or reprogrammed, particle strikes repaired, microbes leaching metal from a grain of rock, a
+ * synthetic chromosome assembling in an empty cell, or carboxysome shells closing in a chloroplast;
+ * muscle cells in rows fusing into fibres beside fat cells filling with lipid, or growing along
+ * hollow fibres that feed them (lib/matter/tissue.ts).
+ *
  * Units: one cell is about 2.5 across. Progress: genes on by 0.3, division to 0.5, colony to 0.8,
  * the mat to 1. Organelles sets how full the cell is; glow how brightly its new genes shine.
  */
 import type * as THREE from "three";
 import { FRAG_HEAD, FRAG_TAIL, NOISE, VERT_HEAD, VERT_TAIL } from "../lib/glsl.ts";
+import {
+  ACT_TYPE,
+  ageOf,
+  CELL_ACTS,
+  type CellAct,
+  CHLOROPLAST,
+  makeCellAct,
+  onGrain,
+} from "../lib/matter/cellacts.ts";
 import {
   CELL_FUNCS,
   type CellType,
@@ -38,6 +53,13 @@ import {
   share,
   storyBeats,
 } from "../lib/matter/common.ts";
+import {
+  MYOBLAST,
+  makeTissue,
+  type TissueAct,
+  type TissueSpot,
+  tissueSpots,
+} from "../lib/matter/tissue.ts";
 import type { Kind } from "../types.ts";
 
 const TYPES: CellType[] = ["microbe", "plant", "animal", "algae", "neuron"];
@@ -300,6 +322,18 @@ const cell: Kind = (ctx) => {
   const shape = SHAPE[type];
   const accent = lin(ctx, ctx.colour);
   const rand = rng(17);
+  // An act is drawn only on the cell type it belongs to.
+  const named = CELL_ACTS.includes(ctx.params.act as CellAct)
+    ? (ctx.params.act as CellAct)
+    : undefined;
+  const act = named && ACT_TYPE[named] === type ? named : undefined;
+  const assemble = act === "assemble" && type === "microbe";
+  const leach = act === "leach" && type === "microbe";
+  const shells = act === "shells" && type === "plant";
+  // Grown meat: muscle and fat in rows, fusing (fuse) or along hollow fibres (fibres).
+  const tissue: TissueAct | undefined = act === "fuse" || act === "fibres" ? act : undefined;
+  // The close-up chloroplast's first view: from outside the wall, straight in at it.
+  const inView = new T.Vector3(0.255, 0.296, 0.921);
 
   const back = makeBackdrop(ctx, bin, {
     top: "#08202a",
@@ -342,9 +376,17 @@ const cell: Kind = (ctx) => {
     hero.add(wall.mesh, vac.mesh);
     skins.push(wall, vac);
   }
-  const org = makeOrganelles(ctx, bin, accent, shape, fill(type, organelles, rand), {
+  let parts = fill(type, organelles, rand);
+  if (shells) {
+    // Nothing between the camera and the close-up chloroplast, and the cytoplasm held still.
+    const P = new T.Vector3(...CHLOROPLAST);
+    const ray = new T.Ray(P, inView);
+    parts = parts.filter((o) => ray.distanceToPoint(new T.Vector3(...o.centre)) > 0.32);
+  }
+  const stream = shells ? 0 : look.stream;
+  const org = makeOrganelles(ctx, bin, accent, shape, parts, {
     half: mem.uniforms.uHalf,
-    stream: look.stream,
+    stream,
     extent: look.extent,
   });
   hero.add(org.mesh);
@@ -378,7 +420,7 @@ const cell: Kind = (ctx) => {
     uOn: { value: 0 },
     uGlow: { value: glow },
     cAccent: { value: accent },
-    uStream: { value: look.stream },
+    uStream: { value: stream },
     uExtent: { value: new T.Vector3(...look.extent) },
     // The first cell's glowing parts fade as the camera leaves it, before they would crowd into
     // one bright blot at the colony's heart.
@@ -424,7 +466,7 @@ const cell: Kind = (ctx) => {
 
   // The microbe's chromosome: a supercoiled ring, built piece by piece, copied before it divides.
   let dna: ReturnType<typeof glowPoints> | undefined;
-  const dnaU = { uDNA: { value: 1 }, uCopy: { value: 0 } };
+  const dnaU = { uDNA: { value: 1 }, uCopy: { value: 0 }, uAsm: { value: 1 } };
   if (type === "microbe") {
     const m = ctx.detail < 0.5 ? 900 : 1800;
     const P = new Float32Array(m * 2 * 3);
@@ -435,10 +477,13 @@ const cell: Kind = (ctx) => {
     ] as const)
       for (let i = 0; i < m; i++) {
         const t = (i / m) * Math.PI * 2;
-        // The nucleoid: one closed loop folded on itself many times.
-        const x = 0.62 * Math.sin(3 * t + 0.7 * Math.sin(5 * t));
-        const y = 0.2 * Math.sin(7 * t + 0.4) + 0.05 * Math.sin(29 * t);
-        const z = 0.2 * Math.cos(11 * t) + 0.05 * Math.cos(31 * t);
+        // The nucleoid: one closed loop folded on itself many times. A synthetic chromosome being
+        // assembled is shown open, as the ring it is.
+        const x = assemble ? 0.82 * Math.cos(t) : 0.62 * Math.sin(3 * t + 0.7 * Math.sin(5 * t));
+        const y = assemble
+          ? 0.05 * Math.sin(6 * t)
+          : 0.2 * Math.sin(7 * t + 0.4) + 0.05 * Math.sin(29 * t);
+        const z = assemble ? 0.3 * Math.sin(t) : 0.2 * Math.cos(11 * t) + 0.05 * Math.cos(31 * t);
         P.set([x, y, z], (ci * m + i) * 3);
         A.set([i / m, side], (ci * m + i) * 2);
       }
@@ -450,9 +495,26 @@ const cell: Kind = (ctx) => {
       maxPx: 5,
       attributes: { aP: { array: P, size: 3 }, aA: { array: A, size: 2 } },
       uniforms: { ...cellU, ...dnaU },
-      decl: `${cellDecl}\nattribute vec3 aP; attribute vec2 aA; uniform float uDNA; uniform float uCopy;`,
+      decl: `${assemble ? "#define ASSEMBLE\n" : ""}${cellDecl}\nattribute vec3 aP; attribute vec2 aA; uniform float uDNA; uniform float uCopy; uniform float uAsm;`,
       body: /* glsl */ `
-        pos = inside(aP, uSplit, aA.y);
+        vec3 c = aP;
+        float arrived = 1.0;
+        float joint = 0.0;
+        #ifdef ASSEMBLE
+        // Twelve synthetic pieces, each drifting in from outside the empty cell and joining the
+        // ring in turn, its joins flashing as they are sealed. The copy is made from the whole ring.
+        if (aA.y < 0.0) {
+          float k = floor(aA.x * 12.0);
+          float b = k / 12.0 * 0.82;
+          arrived = smoothstep(b, b + 0.16, uAsm);
+          float mid = (k + 0.5) / 12.0 * 6.2832;
+          vec3 away = vec3(cos(mid), 0.55, sin(mid)) * 2.4 * (1.0 - arrived);
+          c += away + 0.05 * sin(uTime * 1.5 + k * 3.0 + vec3(0.0, 2.0, 4.0)) * (1.0 - arrived);
+          float f = fract(aA.x * 12.0);
+          joint = (1.0 - smoothstep(0.0, 0.06, min(f, 1.0 - f))) * smoothstep(b + 0.12, b + 0.16, uAsm) * (1.0 - smoothstep(b + 0.2, b + 0.36, uAsm));
+        }
+        #endif
+        pos = inside(c, uSplit, aA.y);
         // The copy is made by two forks running both ways round the ring from its origin, laid
         // over the first (so the copied arc shines twice as bright) until the daughters part.
         float fork = min(aA.x, 1.0 - aA.x) * 2.0;
@@ -465,8 +527,14 @@ const cell: Kind = (ctx) => {
           shown = step(aA.x, uDNA);
           head = smoothstep(uDNA - 0.03, uDNA, aA.x) * step(uDNA, 0.999);
         }
+        #ifdef ASSEMBLE
+        if (aA.y < 0.0) {
+          shown = smoothstep(0.0, 0.3, arrived);
+          head = joint;
+        }
+        #endif
         col = mix(cColour, cAccent * 1.4, 0.3 + 0.5 * uGlow) + vec3(1.0) * head * 2.0;
-        alpha = shown * (0.2 + 0.15 * uOn) * uFade;`,
+        alpha = shown * (0.2 + 0.15 * uOn + 0.3 * joint) * uFade;`,
     });
     hero.add(dna.points);
   }
@@ -563,13 +631,27 @@ const cell: Kind = (ctx) => {
   const nCol = ctx.detail < 0.5 ? 96 : 220;
   // How bright each colony cell's skin is, crowded as they are; the first cell fades to this.
   const colonyBright = type === "microbe" || type === "neuron" ? 0.75 : 0.45;
-  const spots = colony(type, nCol, rand);
+  const spots: (ReturnType<typeof colony>[number] & { k?: [number, number, number] })[] = tissue
+    ? tissueSpots(tissue, nCol, rand)
+    : colony(type, nCol, rand);
+  // On a grain of rock, the colony lies on its curved top.
+  const tilt = new T.Quaternion();
+  const up = new T.Vector3(0, 1, 0);
+  const normals = spots.map((s) => {
+    if (!leach) return undefined;
+    const g = onGrain(s.p[0], s.p[2]);
+    s.p[1] = g.y + 0.5 + s.p[1] * 0.2;
+    return new T.Vector3(...g.n);
+  });
   const lg = Math.log2(nCol + 2);
   const dummy = new T.Object3D();
   const insts = spots.map((s, i) => {
     dummy.position.set(...s.p);
     dummy.rotation.set(s.tilt, s.yaw, 0);
-    dummy.scale.setScalar(s.s);
+    const n = normals[i];
+    if (n) dummy.quaternion.premultiply(tilt.setFromUnitVectors(up, n));
+    if (s.k) dummy.scale.set(...s.k);
+    else dummy.scale.setScalar(s.s);
     dummy.updateMatrix();
     // Doubling: each generation as many again as all before it.
     const born = (Math.log2(i + 2) - 1) / (lg - 1);
@@ -704,7 +786,9 @@ const cell: Kind = (ctx) => {
   matMesh.position.y =
     type === "microbe" ? -0.55 : type === "plant" ? -1.1 : type === "animal" ? -1.2 : 0;
   matMesh.renderOrder = -1;
-  scene.add(matMesh);
+  // Microbes on a grain coat the grain itself (the act draws it); there is no flat mat.
+  // Nor, on hollow fibres: the fibres carry the tissue.
+  if (!leach && tissue !== "fibres") scene.add(matMesh);
   // Glints over it: single cells catching the light, or, in a cortex, firing.
   const mat = glowPoints(ctx, bin, {
     count: 4000,
@@ -731,7 +815,29 @@ const cell: Kind = (ctx) => {
       col = mix(cColour, cAccent, 0.3 + 0.5 * uGlow * aSeed2.z);
       alpha = on * tw * (0.3 + 0.4 * aSeed2.w);`,
   });
-  scene.add(mat.points);
+  if (!leach && tissue !== "fibres") scene.add(mat.points);
+  const cover = { value: 0 };
+  const acted = act
+    ? makeCellAct({ ctx, bin, hero, scene, cellU, cellDecl, shape, glow }, act, {
+        front: matU.uFront,
+        heart,
+        fog: matU.uFog,
+        cover,
+      })
+    : undefined;
+  const tissued = tissue
+    ? makeTissue({ ctx, bin, hero, scene, cellU, cellDecl, shape, glow }, tissue, {
+        spots: spots as TissueSpot[],
+        born: insts.map((x) => x.born),
+        cells: col.mesh as THREE.InstancedMesh,
+        grow: col.uniforms.uGrow,
+        front: matU.uFront,
+        fog: matU.uFog,
+        mem: look.mem,
+        heart,
+        total: nCol,
+      })
+    : undefined;
 
   // Motes drifting in the water.
   const motes = glowPoints(ctx, bin, {
@@ -754,9 +860,15 @@ const cell: Kind = (ctx) => {
   const neuron = type === "neuron";
   const c0: [number, number, number] = neuron ? [-2.2, -0.2, 0] : [0, 0, 0];
   const d0 = neuron ? 8.5 : type === "plant" ? 5 : 4.6;
+  // Carboxysomes are far too small to see from outside the cell: the story opens on the one
+  // chloroplast, from just outside the wall, and pulls back out of it.
   const shots: Shot[] = [
-    { at: 0, d: d0, target: c0, az: 1.25, el: 0.3 },
-    { at: 0.28, d: d0 * 0.9, target: c0, az: 1.55, el: 0.25 },
+    shells
+      ? { at: 0, d: 0.78, target: CHLOROPLAST, az: 1.29, el: 0.3 }
+      : { at: 0, d: d0, target: c0, az: 1.25, el: 0.3 },
+    shells
+      ? { at: 0.28, d: 0.66, target: CHLOROPLAST, az: 1.36, el: 0.28 }
+      : { at: 0.28, d: d0 * 0.9, target: c0, az: 1.55, el: 0.25 },
     {
       at: 0.5,
       d: d0 * (type === "plant" ? 2.1 : divides ? 1.5 : 1.3),
@@ -781,9 +893,15 @@ const cell: Kind = (ctx) => {
       const pixels = pixelScale(ctx, px);
       const camD = camera.position.length();
       (back.uniforms.uTime as { value: number }).value = time;
-      const on = ramp(p, 0.04, 0.3);
+      // A synthetic chromosome must be whole before its genes come on and the cell divides.
+      const on = assemble ? ramp(p, 0.2, 0.34) : ramp(p, 0.04, 0.3);
       // Neurons do not divide; for them, dividing means new neurons are made around them sooner.
-      const split = divides && !neuron ? ramp(p, 0.26, 0.48) : 0;
+      const split = divides && !neuron ? (assemble ? ramp(p, 0.32, 0.5) : ramp(p, 0.26, 0.48)) : 0;
+      // An aged cell is large and flattened; it rounds up as it is restored.
+      const age = ageOf(act, p);
+      // A myoblast is drawn out along its row.
+      const [mx, my, mz] = tissue ? MYOBLAST : [1, 1, 1];
+      hero.scale.set((1 + 0.25 * age) * mx, (1 - 0.28 * age) * my, (1 + 0.25 * age) * mz);
       plate.visible = split > 0;
       plate.scale.set(1, 0.9 * Math.min(1, split * 1.15), 0.9 * Math.min(1, split * 1.15));
       const fade = 1 - ramp(camD, 40, 110);
@@ -804,8 +922,9 @@ const cell: Kind = (ctx) => {
       org.uniforms.uOn.value = on;
       cellU.uOn.value = on;
       // The chromosome is pieced together first; the rest of the story runs on a whole one.
-      dnaU.uDNA.value = 0.35 + 0.65 * ramp(p, 0, 0.18);
-      dnaU.uCopy.value = divides ? ramp(p, 0.16, 0.27) : 0;
+      dnaU.uDNA.value = assemble ? 1 : 0.35 + 0.65 * ramp(p, 0, 0.18);
+      dnaU.uAsm.value = ramp(p, 0.02, 0.26);
+      dnaU.uCopy.value = divides ? (assemble ? ramp(p, 0.26, 0.34) : ramp(p, 0.16, 0.27)) : 0;
       for (const pts of drift) pts.update(time, p, pixels);
       if (spikeU) {
         spikeU.uTime.value = time;
@@ -836,6 +955,11 @@ const cell: Kind = (ctx) => {
       matU.uTime.value = time;
       matU.uFog.value = camD * 1.6;
       mat.update(time, p, pixels);
+      // Metal leaves the rock wherever microbes cover it: under the first cell, then the colony,
+      // then the spreading film.
+      cover.value = Math.max(1.6, colR * grow, matU.uFront.value);
+      acted?.update(time, p, pixels);
+      tissued?.update(time, p, pixels);
     },
     dispose() {
       bin.dispose();

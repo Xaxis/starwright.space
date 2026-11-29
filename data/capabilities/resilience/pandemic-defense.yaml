@@ -44,4 +44,4 @@ inventions: [clean-air-ceiling]
 scene:
   kind: network
   focus: Sewage and air monitors lighting up across the globe as one city's signal is caught and answered.
-  params: { shape: globe, nodes: 2500, clusters: 30, links: 0.3, pulses: 0.7 }
+  params: { shape: globe, nodes: 2500, clusters: 30, links: 0.3, pulses: 0.7, motif: alert }

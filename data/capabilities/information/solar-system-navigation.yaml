@@ -40,4 +40,4 @@ inventions: [clockwork-beacons]
 scene:
   kind: network
   focus: Beacons spread across the inner solar system, each pulse of light a tick of its clock.
-  params: { shape: system, nodes: 40, clusters: 8, links: 0.3, pulses: 1 }
+  params: { shape: system, nodes: 40, clusters: 8, links: 0.3, pulses: 1, motif: ticks }

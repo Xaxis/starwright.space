@@ -40,4 +40,4 @@ inventions: [regolith-microbe-loop]
 scene:
   kind: cell
   focus: Microbes coating a grain of regolith, drawing metal out of the rock into solution.
-  params: { type: microbe, organelles: 0.5, divide: true, glow: 0.4 }
+  params: { type: microbe, organelles: 0.5, divide: true, glow: 0.4, act: leach }

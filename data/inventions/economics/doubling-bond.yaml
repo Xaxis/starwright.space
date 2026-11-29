@@ -92,4 +92,4 @@ risks: >-
 scene:
   kind: replicator
   focus: Seed factories doubling, each new copy adding to the coupon the bond pays.
-  params: { unit: fab, generations: 10, closure: 0.9 }
+  params: { unit: fab, generations: 10, closure: 0.9, motif: coupon }

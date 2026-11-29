@@ -44,4 +44,4 @@ inventions: [telomere-lock]
 scene:
   kind: network
   focus: A family tree of factories, each new branch lighting only when its licence arrives.
-  params: { nodes: 2000, clusters: 16, links: 0.4, pulses: 0.6, shape: system }
+  params: { nodes: 2000, clusters: 16, links: 0.4, pulses: 0.6, shape: system, motif: unlock }

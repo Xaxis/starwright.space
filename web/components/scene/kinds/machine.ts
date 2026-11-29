@@ -5,7 +5,8 @@
  * then a few, then a fleet in powers of ten, while the camera pulls back until the copies reach
  * the horizon. Every shape is its own model, built in lib/machine/ from three's primitives.
  *
- * Params: shape (which machine) and spin (how fast its main motion runs, 0 to 1).
+ * Params: shape (which machine), spin (how fast its main motion runs, 0 to 1) and act (what the
+ * machine does in a record's story beyond its base shape; each shape's builder dispatches it).
  */
 import type * as THREE from "three";
 import { makeFleet } from "../lib/machine/fleet.ts";
@@ -22,10 +23,15 @@ import { SHAPES, type Shape } from "../lib/machine/shapes.ts";
 import { makeStage } from "../lib/machine/stage.ts";
 import type { Beat, Kind, View } from "../types.ts";
 
-/** When the machine is whole, when it runs at full work, and when the copies begin. */
+/**
+ * When the machine is whole, when it runs at full work, when the copies begin, when their growth
+ * starts to ease, and when the last of them has landed, so the closing frame rests on the fleet.
+ */
 const BUILT = 0.24;
 const RUNNING: [number, number] = [0.12, 0.42];
-const MULTIPLY = 0.5;
+const MULTIPLY = 0.46;
+const SETTLE = 0.8;
+const WHOLE = 0.97;
 
 const machine: Kind = (ctx) => {
   const T = ctx.three;
@@ -48,13 +54,24 @@ const machine: Kind = (ctx) => {
   const fwd = new T.Vector2(-Math.cos(azF), -Math.sin(azF));
   const fleet = makeFleet(kit, model.root, model.layout, fwd);
   ctx.scene.add(fleet.group);
-  const stage = makeStage(kit, model.setting, s, az0);
+  const stage = makeStage(kit, model.setting, s, az0, model.ownSun);
   const assemble = assembler(kit);
   const ghost = makeGhost(kit, model, assemble);
 
-  /** Copies showing at progress p: none, then one, a few, tens, hundreds, in powers of the most. */
-  const copies = (p: number) =>
-    p <= MULTIPLY ? 0 : Math.max(0, fleet.max ** ((p - MULTIPLY) / (1 - MULTIPLY)) - 1);
+  /**
+   * Copies showing at progress p: none, then one, a few, tens, hundreds, in powers of the most.
+   * Each step multiplies the count by the same factor until SETTLE; after it the factor eases to
+   * one, so the last rings, which fill most of the wide frame, arrive slowly and then stop.
+   */
+  const u0 = (SETTLE - MULTIPLY) / (WHOLE - MULTIPLY);
+  const rate = 2 / (1 + u0);
+  const copies = (p: number) => {
+    if (p <= MULTIPLY) return 0;
+    const u = Math.min(1, (p - MULTIPLY) / (WHOLE - MULTIPLY));
+    const v = u - u0;
+    const e = v <= 0 ? rate * u : rate * (u - (v * v) / (2 * (1 - u0)));
+    return Math.max(0, (fleet.whole + 1) ** e - 1);
+  };
   const far = (p: number) => {
     const reach = fleet.reach(copies(p));
     return model.layout.kind === "line" ? reach * 0.9 + s * 3 : reach * 0.95 + s * 2.2;
@@ -154,7 +171,7 @@ const machine: Kind = (ctx) => {
       const a = ramp(p, 0.01, BUILT);
       assemble.set(a, time);
       const run = ramp(p, RUNNING[0], RUNNING[1]);
-      kit.fade = 1 - 0.6 * ramp(p, MULTIPLY + 0.05, 1);
+      kit.fade = 1 - 0.6 * ramp(p, MULTIPLY + 0.05, WHOLE);
       // Its lamps and light strips glow low while it is in pieces and come up as it starts work.
       const power = kit.fade * (0.3 + 0.7 * run);
       kit.m.accent.emissiveIntensity = 3 * power;
@@ -166,7 +183,12 @@ const machine: Kind = (ctx) => {
       fleet.show(copies(p));
       fleet.update();
       ctx.camera.getWorldPosition(look);
-      stage.update(ctx.camera, look.distanceTo(centre), ramp(p, MULTIPLY + 0.1, 1));
+      stage.update(
+        ctx.camera,
+        look.distanceTo(centre),
+        ramp(p, MULTIPLY + 0.1, WHOLE),
+        model.daylight?.(p) ?? 1,
+      );
     },
     dispose() {
       model.dispose?.();

@@ -42,4 +42,4 @@ inventions: [glassfab]
 scene:
   kind: compute
   focus: A small fab drawing transistors onto a sheet of glass, layer by layer.
-  params: { kind: wafer, racks: 40 }
+  params: { kind: wafer, racks: 40, act: glass }

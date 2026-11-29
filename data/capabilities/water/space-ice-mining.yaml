@@ -46,4 +46,4 @@ inventions: [ice-harvester]
 scene:
   kind: moon
   focus: Rovers working a shadowed polar crater, drawing water ice from the regolith.
-  params: { mines: 0.4, bases: 0.3 }
+  params: { mines: 0.4, bases: 0.3, motif: ice }

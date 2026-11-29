@@ -52,4 +52,4 @@ inventions: [crypto-sleeve]
 scene:
   kind: network
   focus: The links of a network changing colour one by one as each moves to quantum-safe keys.
-  params: { shape: flat, nodes: 800, clusters: 16, links: 0.6, pulses: 0.4 }
+  params: { shape: flat, nodes: 800, clusters: 16, links: 0.6, pulses: 0.4, motif: upgrade }

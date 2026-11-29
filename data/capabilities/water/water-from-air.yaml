@@ -47,4 +47,4 @@ inventions: [atmospheric-harvester]
 scene:
   kind: machine
   focus: A sorbent panel drinking in night air and releasing clean water as the Sun warms it.
-  params: { shape: panel, spin: 0.2 }
+  params: { shape: panel, spin: 0.2, act: moisture }

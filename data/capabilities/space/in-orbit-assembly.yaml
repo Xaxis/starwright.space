@@ -45,4 +45,4 @@ inventions: []
 scene:
   kind: orbit
   focus: Robots crawling over a growing lattice in orbit, joining one part at a time.
-  params: { stations: 0.8, radiators: 0.4 }
+  params: { stations: 0.8, radiators: 0.4, motif: assembly }

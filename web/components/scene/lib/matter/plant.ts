@@ -224,7 +224,7 @@ export function makeSite(ctx: KindContext, bin: Bin, o: SiteOptions): Site {
             float sh = max(dot(Nm, Lm), 0.0) / Lm.y;
             float m = vnoise(vec3(vW.xz * 0.0015, 5.0)) * 0.7 + vnoise(vec3(vW.xz * 0.02, 6.0)) * 0.3;
             vec3 rock = mix(vec3(0.06, 0.058, 0.055), vec3(0.13, 0.125, 0.118), m);
-            vec3 c = rock * sh * mix(0.25, 1.0, uDay);
+            vec3 c = rock * sh * uDay;
             float a = 1.0;
             #else
             float n = vnoise(vec3(vW.xz * 0.004, 0.0)) * 0.6 + vnoise(vec3(vW.xz * 0.03, 1.0)) * 0.4;

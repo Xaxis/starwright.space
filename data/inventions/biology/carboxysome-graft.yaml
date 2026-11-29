@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: cell
   focus: Packed carboxysome shells forming inside a chloroplast, carbon fixation speeding up as they close.
-  params: { type: plant, organelles: 0.9, glow: 0.7 }
+  params: { type: plant, organelles: 0.9, glow: 0.7, act: shells }

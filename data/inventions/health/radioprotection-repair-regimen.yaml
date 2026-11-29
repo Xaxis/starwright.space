@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: cell
   focus: A cell under particle strikes, its DNA repaired faster and damage mopped up as the regimen acts.
-  params: { type: animal, organelles: 0.6, glow: 0.7 }
+  params: { type: animal, organelles: 0.6, glow: 0.7, act: repair }

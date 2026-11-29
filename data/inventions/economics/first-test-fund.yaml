@@ -90,4 +90,4 @@ risks: >-
 scene:
   kind: network
   focus: Hundreds of experiments as nodes on a board, each lighting up when its result comes in, pass or fail.
-  params: { shape: flat, nodes: 600, clusters: 12, links: 0.3, pulses: 0.7 }
+  params: { shape: flat, nodes: 600, clusters: 12, links: 0.3, pulses: 0.7, layout: grid, motif: results }

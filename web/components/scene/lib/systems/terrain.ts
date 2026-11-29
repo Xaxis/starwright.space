@@ -6,7 +6,8 @@
  * each pixel's footprint, so ripples a metre apart vanish cleanly from a kilometre up. Where there
  * is air, the wind moves something: sand off the dunes, gusts across the crops, snow over the ice.
  * Farmland can instead be grazed pasture that gives way to meadow behind a front the kind moves
- * (land a field has freed), and its crops can wither under a dimmed Sun.
+ * (land a field has freed), can take crushed rock spread on its fields inside that front, and its
+ * crops can wither under a dimmed Sun.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -136,6 +137,14 @@ vec3 albedo(vec2 p, float h, float foot) {
   // Crop rows, then hedges at each field's edge.
   float rows = 0.5 + 0.5 * sin((step(0.5, hash13(vec3(cell, 9.0))) > 0.5 ? q.x : q.y) * 1.3);
   a *= 0.86 + 0.18 * rows * keep(5.0, foot);
+#endif
+#ifdef T_ROCK
+  // Crushed basalt spread on most of the fields inside the front (uSite), a grey dusting over the
+  // crop rows that spreads as the field does.
+  float rr = length(p - uSite.xy) + (n2(p / 80.0, 13.0) - 0.5) * 80.0;
+  float spread = (1.0 - smoothstep(uSite.z - 30.0, uSite.z + 30.0, rr)) * step(0.3, hash13(vec3(cell, 21.0)));
+  vec3 dust = vec3(0.17, 0.17, 0.175) * (0.85 + 0.3 * mix(0.5, n2(p / 5.0, 22.0), keep(5.0, foot)));
+  a = mix(a, dust, spread * 0.7);
 #endif
   float hedge = 1.0 - smoothstep(0.0, 0.025, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
   a = mix(a, vec3(0.07, 0.11, 0.05), hedge * 0.8 * keep(20.0, foot));
@@ -322,7 +331,7 @@ export interface Terrain {
   mesh: THREE.Mesh;
   /** heal: 0 to 1, how far a glacier's crevasses have closed (ice only). */
   update(time: number, camera: THREE.Camera, heal?: number): void;
-  /** Where pasture's front stands: its centre and radius, metres (pasture only). */
+  /** Where the site's front stands (pasture, rock): its centre and radius, metres. */
   site(x: number, z: number, radius: number): void;
   dispose(): void;
 }
@@ -332,6 +341,8 @@ export interface TerrainOptions {
   pasture?: boolean;
   /** Plain only: 0 to 1, how far the crops have failed. */
   wither?: number;
+  /** Plain only: crushed rock spread on the fields inside the site's front. */
+  rock?: boolean;
 }
 
 /**
@@ -399,6 +410,7 @@ export function makeTerrain(
     defines: {
       [`T_${name.toUpperCase()}`]: "",
       ...(opts.pasture && name === "plain" ? { T_PASTURE: "" } : {}),
+      ...(opts.rock && name === "plain" ? { T_ROCK: "" } : {}),
     },
   });
   const mesh = new T.Mesh(geo, mat);

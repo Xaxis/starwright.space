@@ -7,8 +7,10 @@
  * through space.
  */
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
+import bucket from "./bucket.ts";
 import { type Kit, LOCAL, type Model, mix, ramp } from "./kit.ts";
 import relay from "./relay.ts";
+import sunlens from "./sunlens.ts";
 
 const F = 3.2;
 const PITCH = 0.92;
@@ -18,6 +20,9 @@ const GOLD = "#e9c77e";
 export default function telescope(kit: Kit): Model {
   // A relay lens of film shares the telescope's place in the data, not its mirror.
   if (kit.act === "relay") return relay(kit);
+  if (kit.act === "bucket") return bucket(kit);
+  // A small relay out on the Sun's focal line, looking back at the Sun ringed by a star's light.
+  if (kit.act === "lens" || kit.act === "focal") return sunlens(kit, kit.act);
   const { T, m } = kit;
   const root = new T.Group();
   const obs = kit.group(root);

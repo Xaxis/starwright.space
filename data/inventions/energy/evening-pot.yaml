@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: machine
   focus: A pressure pot seated in its warm heat store after dark, under the roof panels that charged it at noon.
-  params: { shape: battery, spin: 0.1 }
+  params: { shape: battery, spin: 0.1, act: cooker }

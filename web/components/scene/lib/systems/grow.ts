@@ -37,9 +37,10 @@ export interface Look {
   emissiveMap?: THREE.Texture;
   /**
    * rise grows a copy up from the ground; pop scales it out from its base; print builds it layer
-   * by layer from the ground, a glowing line at the layer being laid.
+   * by layer from the ground, a glowing line at the layer being laid; visit is there only during
+   * its window (a crew at a copy being built), arriving and leaving at its ends.
    */
-  grow?: "rise" | "pop" | "print";
+  grow?: "rise" | "pop" | "print" | "visit";
   /** The unit's height, metres, for print. */
   height?: number;
   /** Emissive only once the copy is finished (its lights come on). */
@@ -61,7 +62,12 @@ export interface Look {
    * pace and phase, then drains quickly and starts again: a tank's sight glass. The emissive
    * shows below the level, brightest at its surface.
    */
-  fill?: { clock: { value: number }; lo: number; hi: number };
+  fill?: { clock: { value: number }; lo: number; hi: number; tide?: boolean };
+  /**
+   * The lights follow a per-copy power (aPower, 0 to about 2) the kind sets each frame: a copy
+   * waiting for its licence stays dark, a renewed one flares. The crowd must carry aPower.
+   */
+  power?: boolean;
   /** Gentle bobbing on water, metres. */
   bob?: number;
   /** How strongly a copy glows while it is being built. */
@@ -85,6 +91,10 @@ varying float vSeed;
 varying float vLocalY;
 varying float vCut;
 varying float vFill;
+varying float vPower;
+#ifdef GROW_POWER
+attribute float aPower;
+#endif
 vec3 gSpin(vec3 v, float a) {
   float c = cos(a), s = sin(a);
 #if defined(SPIN_X)
@@ -122,6 +132,9 @@ transformed.xz *= mix(0.85, 1.0, gOn) * step(0.0005, gOn);
 #elif defined(GROW_PRINT)
 transformed *= step(0.0005, gOn);
 vCut = gOn > 0.999 ? 1e6 : gOn * GROW_PRINT * 1.02;
+#elif defined(GROW_VISIT)
+transformed *= smoothstep(aGrow.x, aGrow.x + aGrow.y * 0.15 + 1e-5, uBuilt)
+  * (1.0 - smoothstep(aGrow.x + aGrow.y * 0.85, aGrow.x + aGrow.y + 1e-5, uBuilt));
 #else
 transformed *= gOn * (1.0 + 0.18 * sin(gOn * 3.14159));
 #endif
@@ -136,12 +149,21 @@ transformed.y += sin(uTime * 0.9 + gAt.x * 0.07 + gAt.z * 0.05) * GROW_BOB;
 vBuilding = gOn * (1.0 - gOn) * 4.0;
 vLit = smoothstep(aGrow.x + aGrow.y, aGrow.x + aGrow.y * 1.6 + 1e-4, uBuilt);
 vSeed = aSeed;
-#ifdef GROW_FILL
+#if defined(GROW_FILL) && defined(FILL_TIDE)
+// Rises and falls together, each copy a little ahead or behind: a store filling by day and
+// emptying through the night.
+vFill = mix(FILL_LO, FILL_HI, 0.5 - 0.5 * cos(6.2832 * (uFill + aSeed * 0.06)));
+#elif defined(GROW_FILL)
 // Fills over most of a cycle, then is harvested in the last seventh of it.
 float gCyc = fract(uFill * (0.8 + 0.4 * aSeed) + aSeed * 7.31);
 vFill = mix(FILL_LO, FILL_HI, gCyc < 0.86 ? gCyc / 0.86 : 1.0 - smoothstep(0.86, 1.0, gCyc));
 #else
 vFill = 0.0;
+#endif
+#ifdef GROW_POWER
+vPower = aPower;
+#else
+vPower = 1.0;
 #endif
 `;
 
@@ -154,6 +176,7 @@ varying float vSeed;
 varying float vLocalY;
 varying float vCut;
 varying float vFill;
+varying float vPower;
 `;
 
 const CLIP_F = /* glsl */ `
@@ -165,6 +188,9 @@ const EMISSIVE_F = /* glsl */ `
 #include <emissivemap_fragment>
 #ifdef GROW_LIGHTS
 totalEmissiveRadiance *= vLit * (1.0 - GROW_FLICKER * (0.5 + 0.5 * sin(uTime * (1.1 + vSeed * 2.3) + vSeed * 40.0)));
+#endif
+#ifdef GROW_POWER
+totalEmissiveRadiance *= vPower;
 #endif
 #ifdef GROW_FILL
 float gBelow = 1.0 - smoothstep(vFill - 0.08, vFill + 0.08, vLocalY);
@@ -205,6 +231,8 @@ export function growMaterial(
     GROW_FLICKER: (look.flicker ?? 0.15).toFixed(3),
   };
   if ((look.grow ?? "rise") === "rise") defines.GROW_RISE = "";
+  if (look.grow === "visit") defines.GROW_VISIT = "";
+  if (look.power) defines.GROW_POWER = "";
   if (look.grow === "print") defines.GROW_PRINT = (look.height ?? 1).toFixed(3);
   if (look.lights) defines.GROW_LIGHTS = "";
   if (look.bob) defines.GROW_BOB = look.bob.toFixed(3);
@@ -218,6 +246,7 @@ export function growMaterial(
     defines.GROW_FILL = "";
     defines.FILL_LO = look.fill.lo.toFixed(3);
     defines.FILL_HI = look.fill.hi.toFixed(3);
+    if (look.fill.tide) defines.FILL_TIDE = "";
   }
   mat.defines = defines;
   mat.onBeforeCompile = (shader) => {
@@ -248,12 +277,15 @@ export interface Part {
 export interface Crowd {
   group: THREE.Group;
   meshes: THREE.InstancedMesh[];
+  /** Each copy's power, when the crowd was given one: set its array, then needsUpdate. */
+  power?: THREE.InstancedBufferAttribute;
   dispose(): void;
 }
 
 /**
  * Instanced copies of a unit's parts. matrices: 16 floats per copy (and aim, if any part is aimed);
- * grow: 2 per copy (start, length on the clock); seed: 1 per copy, 0 to 1.
+ * grow: 2 per copy (start, length on the clock); seed: 1 per copy, 0 to 1; power: 1 per copy, for
+ * looks with power, which the kind updates as it goes.
  */
 export function makeCrowd(
   ctx: KindContext,
@@ -263,12 +295,15 @@ export function makeCrowd(
   grow: Float32Array,
   seed: Float32Array,
   aim?: Float32Array,
+  power?: Float32Array,
 ): Crowd {
   const T = ctx.three;
   const n = seed.length;
   const group = new T.Group();
   const growAttr = new T.InstancedBufferAttribute(grow, 2);
   const seedAttr = new T.InstancedBufferAttribute(seed, 1);
+  const powerAttr = power ? new T.InstancedBufferAttribute(power, 1) : undefined;
+  powerAttr?.setUsage(T.DynamicDrawUsage);
   const meshes: THREE.InstancedMesh[] = [];
   for (const part of parts) {
     const mat = looks[part.look];
@@ -276,6 +311,7 @@ export function makeCrowd(
     const geo = part.geo.clone();
     geo.setAttribute("aGrow", growAttr);
     geo.setAttribute("aSeed", seedAttr);
+    if (powerAttr) geo.setAttribute("aPower", powerAttr);
     const mesh = new T.InstancedMesh(geo, mat, n);
     const src = part.frame === "aim" && aim ? aim : matrices;
     (mesh.instanceMatrix.array as Float32Array).set(src.subarray(0, n * 16));
@@ -287,6 +323,7 @@ export function makeCrowd(
   return {
     group,
     meshes,
+    power: powerAttr,
     dispose() {
       for (const m of meshes) {
         m.geometry.dispose();

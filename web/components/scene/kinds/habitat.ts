@@ -14,7 +14,12 @@
  *   and air rising over the middle and sinking at the cold glass, the loops closing as the story
  *   goes and the make-up water from outside thinning to a trickle;
  * - slag: the hull is cast as it is built, molten rock poured into a form already spinning at its
- *   working rate, glowing at the front and cooling behind it.
+ *   working rate, glowing at the front and cooling behind it;
+ * - motif: what the story shows beyond the build. Torus: dock, a despun docking ring on the hub,
+ *   the first thing built, a return ship waiting at one berth from the first frame to the last
+ *   while other ships come and go; councils, the ring's neighbourhoods lighting up and linked to
+ *   each other and to the council at the hub. Cylinder: shield, cast rock spreading over the hull's
+ *   land strips, cosmic rays that crossed the inside before it stopping at the rock after.
  *
  * Units are the habitat's own; the Earth hangs far off in the black for scale. Every part grows
  * into place rather than appearing: end caps close like an iris, spokes reach out from the hub,
@@ -49,6 +54,8 @@ import type { Kind } from "../types.ts";
 
 type HabType = "cylinder" | "torus" | "dome" | "sphere" | "ship";
 const TYPES: readonly HabType[] = ["cylinder", "torus", "dome", "sphere", "ship"];
+type HabMotif = "dock" | "councils" | "shield";
+const MOTIFS: readonly HabMotif[] = ["dock", "councils", "shield"];
 
 const GLASS_VERT = /* glsl */ `
 ${VERT_HEAD}
@@ -143,6 +150,9 @@ interface Build {
 /** Robots welding at the construction front. */
 const DRONES = 28;
 
+/** With a shield, the share of the cylinder's length in cast rock: laid once the hull is whole. */
+const shieldCast = (p: number) => ramp(p, 0.42, 0.85);
+
 /** A robot near the front of a ring being built round its circle (torus or ship), in the ring's
  * frame: just behind the front, circling the tube. */
 function ringFront(R: number, tube: number) {
@@ -162,6 +172,11 @@ const habitat: Kind = (ctx) => {
   const green = share(ctx, "green", 0.6);
   const loops = flag(ctx, "loops", false);
   const slag = flag(ctx, "slag", false);
+  const motif = choice<HabMotif | "none">(ctx, "motif", MOTIFS, "none");
+  // Each motif belongs to one shape; on any other it draws nothing extra.
+  const dock = type === "torus" && motif === "dock";
+  const councils = type === "torus" && motif === "councils";
+  const shield = type === "cylinder" && motif === "shield";
   const accent = ctx.colour;
   const bag = new Bag();
   const s = shapes(ctx, bag);
@@ -261,6 +276,80 @@ const habitat: Kind = (ctx) => {
         // A mirror unfurls from its hinge, along its length.
         return grower(x, "y", -0.5);
       });
+      // Cosmic rays from every direction. Before the rock goes on, each crosses the hull and the
+      // land inside; where the rock has been cast, it stops in it with a flash.
+      const rays = shield
+        ? (() => {
+            const RAYS = 18;
+            const rr = rng(311);
+            // They strike the hull's two edges as the camera sees it (its +z here is toward the
+            // camera and the cut), from above, below and behind, never from the camera's side.
+            const ray = Array.from({ length: RAYS }, (_, i) => {
+              const phi = (i % 2 ? 1 : -1) * Math.PI * 0.5 + (rr() - 0.5) * 1.2 - 0.25;
+              const y = (rr() * 2 - 1) * half * 0.85;
+              const radial = new T.Vector3(Math.sin(phi), 0, Math.cos(phi));
+              const skin = radial.clone().multiplyScalar(1.01).setY(y);
+              const d = radial
+                .clone()
+                .add(new T.Vector3(rr() - 0.5, rr() - 0.5, rr() - 0.5).multiplyScalar(0.9))
+                .normalize();
+              d.z = Math.min(d.z, 0.15);
+              d.normalize();
+              return {
+                y,
+                from: skin.clone().addScaledVector(d, 2.6),
+                skin,
+                inside: skin.clone().addScaledVector(d, -1.4),
+                pts: [new T.Vector3(), new T.Vector3()],
+              };
+            });
+            const lines = makeRibbons(
+              ctx,
+              ray.map((_, i) => ({ points: [new T.Vector3(), new T.Vector3()], seed: i * 0.377 })),
+              {
+                colour: "#d8c8ff",
+                pulse: "#ffffff",
+                width: 1,
+                base: 1,
+                pulses: 1,
+                speed: 0,
+                travel: { rate: 0.45, trail: 0.4 },
+              },
+            );
+            hab.add(lines.mesh);
+            const hits = makeDots(ctx, {
+              positions: ray.flatMap((x) => [x.skin.x, x.skin.y, x.skin.z]),
+              born: new Float32Array(RAYS).fill(-1),
+              colour: "#efe6ff",
+              colourB: accent,
+              size: 0.05,
+              minPx: 2,
+              maxPx: 9,
+              gain: 2,
+              twinkle: 0.8,
+            });
+            hab.add(hits.points);
+            return {
+              step(p: number, time: number, px: number) {
+                const cast = shieldCast(p);
+                ray.forEach((x, i) => {
+                  const k = ramp(half * cast - Math.abs(x.y), -0.1, 0.1);
+                  (x.pts[0] as THREE.Vector3).copy(x.from);
+                  (x.pts[1] as THREE.Vector3).copy(x.inside).lerp(x.skin, k);
+                  lines.set(i, x.pts);
+                  hits.setOn(i, k);
+                });
+                shell.uniforms.uRock.value = cast;
+                lines.update(time);
+                hits.update(time, px);
+              },
+              dispose() {
+                lines.dispose();
+                hits.dispose();
+              },
+            };
+          })()
+        : undefined;
       return {
         shots: [
           { at: 0, d: 2.9, az: 1.25, el: 0.32, target: [0, 0, 0] },
@@ -279,7 +368,7 @@ const habitat: Kind = (ctx) => {
             out.set(Math.sin(a) * r, y, Math.cos(a) * r);
           },
         },
-        step(built, p) {
+        step(built, p, time, px) {
           shell.uniforms.uBuilt.value = built;
           // The end caps close as the hull reaches them, then the spindles go on.
           for (const g of capGrow) g(ramp(p, 0.4, 0.53));
@@ -287,9 +376,11 @@ const habitat: Kind = (ctx) => {
           mirrors.forEach((g, i) => {
             g(ramp(p, 0.5 + i * 0.05, 0.68 + i * 0.05));
           });
+          rays?.step(p, time, px);
         },
         dispose() {
           shell.dispose();
+          rays?.dispose();
         },
       };
     },
@@ -331,19 +422,172 @@ const habitat: Kind = (ctx) => {
       const spindleGrow = grower(spindle, "y");
       const finGrow = fins.map((f) => grower(f, "x"));
       const discGrow = grower(disc);
+
+      // The docking ring: on the hub's axis above the spindle, held still while the ring turns
+      // (so ships can berth), the first thing built. A return ship waits at berth 0 throughout;
+      // other ships come down the axis to their berths and leave again.
+      const port = dock
+        ? (() => {
+            const Y = 1.3;
+            const RAD = 0.42;
+            hab.add(
+              mesh(s.ring, m.hull, [0, Y, 0], [RAD * 2, RAD * 2, RAD * 2], [Math.PI / 2, 0, 0]),
+            );
+            hab.add(mesh(s.cyl, m.dark, [0, Y - 0.04, 0], [0.18, 0.12, 0.18]));
+            const BERTHS = 6;
+            const berth = (i: number) => {
+              const a = (i / BERTHS) * Math.PI * 2 + 0.3;
+              return new T.Vector3(Math.cos(a) * RAD, Y + 0.05, Math.sin(a) * RAD);
+            };
+            for (let i = 0; i < BERTHS; i++) {
+              const b = berth(i);
+              hab.add(mesh(s.cyl, m.dark, [b.x, b.y - 0.02, b.z], [0.09, 0.04, 0.09]));
+            }
+            const ship = (len: number, lamp: boolean) => {
+              const g = new T.Group();
+              g.add(mesh(s.cyl, m.hull, [0, len * 0.5, 0], [len * 0.22, len, len * 0.22]));
+              g.add(mesh(s.cone, m.hull, [0, len * 1.1, 0], [len * 0.22, len * 0.2, len * 0.22]));
+              g.add(mesh(s.box, m.panel, [0, len * 0.45, 0], [len * 1.1, len * 0.22, 0.004]));
+              if (lamp)
+                g.add(mesh(s.ball, m.accent, [len * 0.12, len * 0.85, 0], [0.025, 0.025, 0.025]));
+              hab.add(g);
+              return g;
+            };
+            // Berth 0 faces the camera's side of the hub.
+            const home = ship(0.34, true);
+            home.position.copy(berth(0));
+            const traffic = [2, 3, 5].map((b, k) => ({
+              g: ship(0.24, false),
+              at: berth(b),
+              arrive: 0.16 + k * 0.2,
+            }));
+            return {
+              step(p: number) {
+                for (const t of traffic) {
+                  const leave = t.arrive + 0.24;
+                  // Down the axis from far above, a stay at the berth, then away up the axis.
+                  const off =
+                    1.8 * (1 - ramp(p, t.arrive, t.arrive + 0.1)) +
+                    1.8 * ramp(p, leave, leave + 0.1);
+                  t.g.position.copy(t.at);
+                  t.g.position.y += off;
+                  const shown =
+                    ramp(p, t.arrive - 0.04, t.arrive + 0.02) *
+                    (1 - ramp(p, leave + 0.06, leave + 0.1));
+                  t.g.scale.setScalar(Math.max(1e-4, shown));
+                }
+              },
+            };
+          })()
+        : undefined;
+
+      // The neighbourhoods: six towns on the ring's floor, one between each pair of spokes, each
+      // linked to the next and to the council at the hub, messages running along the links.
+      const towns = councils
+        ? (() => {
+            const HOODS = 6;
+            const PER = 16;
+            const rr = rng(331);
+            const hoodA = (k: number) => (k / HOODS) * Math.PI * 2 + Math.PI / 12 + Math.PI / 6;
+            const hoodAt = (k: number, y: number, rad = R + 0.06) =>
+              new T.Vector3(Math.cos(hoodA(k)) * rad, y, Math.sin(hoodA(k)) * rad);
+            const born = (k: number) => 0.3 + k * 0.075;
+            const pts: number[] = [];
+            const pb: number[] = [];
+            for (let k = 0; k < HOODS; k++)
+              for (let j = 0; j < PER; j++) {
+                const a = hoodA(k) + (rr() - 0.5) * 0.26;
+                const rad = R + 0.06 + (rr() - 0.5) * 0.1;
+                pts.push(Math.cos(a) * rad, -0.16 + rr() * 0.02, Math.sin(a) * rad);
+                pb.push(born(k) + rr() * 0.04);
+              }
+            const lamps = makeDots(ctx, {
+              positions: pts,
+              born: pb,
+              colour: "#ffd08a",
+              colourB: "#fff2dc",
+              size: 0.018,
+              minPx: 1.4,
+              maxPx: 5,
+              gain: 1.8,
+              twinkle: 0.3,
+            });
+            spinner.add(lamps.points);
+            const links: { points: THREE.Vector3[]; born: number }[] = [];
+            for (let k = 0; k < HOODS; k++) {
+              // Along the ring to the next town, through the tube.
+              const arc: THREE.Vector3[] = [];
+              for (let j = 0; j <= 10; j++) {
+                const a = mix(hoodA(k), hoodA(k + 1), j / 10);
+                arc.push(new T.Vector3(Math.cos(a) * R, -0.08, Math.sin(a) * R));
+              }
+              links.push({ points: arc, born: born(k + 1) + 0.05 });
+              // Up its spoke's side to the council at the hub.
+              links.push({
+                points: [hoodAt(k, -0.06, R - 0.05), new T.Vector3(0, 0, 0)],
+                born: born(k) + 0.08,
+              });
+            }
+            const lines = makeRibbons(ctx, links, {
+              colour: accent,
+              pulse: "#fff4dc",
+              width: 1,
+              pulses: 2,
+              speed: 0.3,
+              base: 0.5,
+            });
+            spinner.add(lines.mesh);
+            const hall = makeDots(ctx, {
+              positions: [0, 0.32, 0],
+              born: [0.36],
+              colour: accent,
+              colourB: "#ffffff",
+              size: 0.12,
+              minPx: 3,
+              maxPx: 14,
+              gain: 2,
+              twinkle: 0.2,
+            });
+            spinner.add(hall.points);
+            return {
+              step(p: number, time: number, px: number) {
+                lamps.built.value = p;
+                lines.built.value = p;
+                hall.built.value = p;
+                lamps.update(time, px);
+                lines.update(time);
+                hall.update(time, px);
+              },
+              dispose() {
+                lamps.dispose();
+                lines.dispose();
+                hall.dispose();
+              },
+            };
+          })()
+        : undefined;
       return {
-        shots: [
-          { at: 0, d: 1.5, az: 1.75, el: 0.38, target: [-0.38, 0.05, 1.96] },
-          { at: 0.4, d: 4.4, az: 1.6, el: 0.42, target: [0, 0, 0.8] },
-          { at: 1, d: 9.2, az: 1.45, el: 0.5, target: [0, 0.35, -0.3] },
-        ],
+        shots: dock
+          ? [
+              { at: 0, d: 1.7, az: 1.7, el: 0.5, target: [0, 1.25, 0.22] },
+              { at: 0.4, d: 4.4, az: 1.6, el: 0.45, target: [0, 0.5, 0.6] },
+              { at: 1, d: 9.2, az: 1.45, el: 0.5, target: [0, 0.35, -0.3] },
+            ]
+          : [
+              { at: 0, d: 1.5, az: 1.75, el: 0.38, target: [-0.38, 0.05, 1.96] },
+              { at: 0.4, d: 4.4, az: 1.6, el: 0.42, target: [0, 0, 0.8] },
+              { at: 1, d: 9.2, az: 1.45, el: 0.5, target: [0, 0.35, -0.3] },
+            ],
         spinner,
         shells: [shell],
         front: { parent: shell.outer, at: ringFront(R, 0.22) },
-        step(built, p) {
+        step(built, p, time, px) {
           shell.uniforms.uBuilt.value = built;
-          hubGrow(ramp(p, 0.01, 0.09));
-          spindleGrow(ramp(p, 0.03, 0.13));
+          // With a dock, the hub and its axis are the first section, there from the start.
+          hubGrow(dock ? 1 : ramp(p, 0.01, 0.09));
+          spindleGrow(dock ? 1 : ramp(p, 0.03, 0.13));
+          port?.step(p);
+          towns?.step(p, time, px);
           // A spoke reaches out from the hub once the ring has come round to it.
           for (const { g, a } of spokes) {
             const at = (((Math.PI / 2 - a + Math.PI * 3) % (Math.PI * 2)) / (Math.PI * 2)) % 1;
@@ -354,6 +598,7 @@ const habitat: Kind = (ctx) => {
         },
         dispose() {
           shell.dispose();
+          towns?.dispose();
         },
       };
     },

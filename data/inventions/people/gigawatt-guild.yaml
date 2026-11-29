@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: field
   focus: Rows of panels going up, each crew with its apprentices, the field and the workforce growing together.
-  params: { unit: panel, count: 2500, terrain: desert }
+  params: { unit: panel, count: 2500, terrain: desert, crews: true }

@@ -90,4 +90,4 @@ risks: >-
 scene:
   kind: machine
   focus: A vast silver membrane in deep space gathering a faint laser signal onto one cold detector.
-  params: { shape: telescope, spin: 0.15 }
+  params: { shape: telescope, spin: 0.15, act: bucket }

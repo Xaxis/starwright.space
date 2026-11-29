@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: machine
   focus: A small tug and its kilometres of tape, towing a dead satellite down.
-  params: { shape: tether, spin: 0.2 }
+  params: { shape: tether, spin: 0.2, act: tow }

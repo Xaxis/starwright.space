@@ -6,7 +6,13 @@
  *
  * - mined: the share of the crust worked: how many sites, how wide each pit and its mirror field;
  * - drivers: how many mass drivers, each a coil track flinging a stream of metal and glass off the
- *   planet and out, away from the Sun, toward the swarm's orbit.
+ *   planet and out toward the swarm's orbit;
+ * - motif: what the story is about. `crawlers`: it opens low on the night side of the crawler line,
+ *   the Sun on the horizon behind them, and ends high over the dawn line, worked from pole to
+ *   pole. `lake`: it stays on the first site, one lake of melt under its mirrors, oxygen rising
+ *   and metal tapped from its floor running out to the driver. `freight`: the streams fly far out, and the
+ *   story ends behind them, looking out from Mercury at the swarm's band across the sky. `glare`:
+ *   it opens low beside the first mirror field, looking across it into the Sun on the horizon.
  *
  * Units are Mercury's radius. The Sun sits at its true distance and size (it is kept inside the
  * camera's range but always looks as big as it would from Mercury: about three Suns from Earth).
@@ -19,6 +25,7 @@ import { Bag, materials, shapes } from "../lib/space/craft.ts";
 import { makeDriver } from "../lib/space/driver.ts";
 import {
   addSunlight,
+  choice,
   farAway,
   grow,
   ll,
@@ -56,30 +63,59 @@ const PLACES: [number, number][] = [
 ];
 const SUN_D = 23730;
 const SUN_R = 285;
+/** The crawlers work a band this far from the point under the Sun, a few degrees sunward of the
+ * terminator, between the heat of noon and the cold of night. */
+const DAWN = (83 * Math.PI) / 180;
+/** The swarm's radius, 0.6 AU, in Mercury radii. */
+const SWARM_R = 36790;
+const MOTIFS = ["none", "crawlers", "lake", "freight", "glare"] as const;
 
 const mercury: Kind = (ctx) => {
   const T = ctx.three;
   const { scene, camera } = ctx;
   const mined = share(ctx, "mined", 0.2);
   const drivers = Math.round(num(ctx, "drivers", 3, 1, 12));
+  const motif = choice(ctx, "motif", MOTIFS, "none");
+  const crawlStory = motif === "crawlers";
+  const lake = motif === "lake";
+  const freight = motif === "freight";
+  const glare = motif === "glare";
   const accent = ctx.colour;
   const bag = new Bag();
 
   const sunDir = new T.Vector3(1, 0.08, 0.15).normalize();
   const sunPos = sunDir.clone().multiplyScalar(SUN_D);
+  // A story told standing on the ground looks along the horizon, and the camera's up is the
+  // world's, so the planet is turned to put the ground it stands on at the top, where the horizon
+  // then lies level: the crawlers' line, or the first site.
+  const root = new T.Group();
+  scene.add(root);
+  const p0 = ll(T, PLACES[0]?.[0] ?? 0, PLACES[0]?.[1] ?? 0);
+  if (crawlStory) {
+    const toward = p0.clone().addScaledVector(sunDir, -p0.dot(sunDir)).normalize();
+    const line = sunDir
+      .clone()
+      .multiplyScalar(Math.cos(DAWN))
+      .addScaledVector(toward, Math.sin(DAWN));
+    root.quaternion.setFromUnitVectors(line, new T.Vector3(0, 1, 0));
+  } else if (glare) {
+    root.quaternion.setFromUnitVectors(p0, new T.Vector3(0, 1, 0));
+  }
+  root.updateMatrixWorld();
+  const toWorld = (v: THREE.Vector3) => v.clone().applyQuaternion(root.quaternion);
   const sky = makeBackdrop(ctx);
   const sun = makeSun(ctx, SUN_R);
-  scene.add(sun.group);
+  root.add(sun.group);
   const placeSun = farAway(ctx, sun.group, sunDir, SUN_D);
-  addSunlight(ctx, sunDir, 4.5, 0.06);
+  addSunlight(ctx, toWorld(sunDir), 4.5, 0.06);
   const world = makeWorld(ctx, {
     map: "mercury.jpg",
     radius: 1,
-    sun: sunPos,
+    sun: toWorld(sunPos),
     gain: 1.05,
     hot: "#ff7a24",
   });
-  scene.add(world.mesh);
+  root.add(world.mesh);
 
   const s = shapes(ctx, bag);
   const m = materials(ctx, bag);
@@ -124,7 +160,7 @@ const mercury: Kind = (ctx) => {
     gain: 2.2,
     twinkle: 0.7,
   });
-  scene.add(mirrors.points);
+  root.add(mirrors.points);
   // Oxygen rising from the first pit.
   const oxygen = makeFlow(ctx, {
     count: 260,
@@ -142,13 +178,39 @@ const mercury: Kind = (ctx) => {
   const s0 = siteDir[0] as THREE.Vector3;
   oxygen.from.copy(s0).multiplyScalar(1.003);
   oxygen.to.copy(s0).multiplyScalar(1.22);
-  scene.add(oxygen.points);
+  root.add(oxygen.points);
+  // The lake's metal, denser than the melt, pools on its floor and is tapped out through it: a
+  // runner of white-hot metal leaving the rim, through the mirrors, to the driver it feeds.
+  const f0 = frameAt(PLACES[0]?.[0] ?? 0, PLACES[0]?.[1] ?? 0);
+  const tapTo = f0.n
+    .clone()
+    .addScaledVector(f0.north, maxR * 1.6 + 0.02)
+    .addScaledVector(f0.e, 0.08)
+    .normalize();
+  const tap = makeFlow(ctx, {
+    count: 420,
+    colour: "#fff0c8",
+    colourB: "#ff9a40",
+    size: 0.0035,
+    minPx: 1.2,
+    maxPx: 3.5,
+    rate: 0.05,
+    width: 0.0015,
+    fan: 0,
+    seed: 103,
+    gain: 1.8,
+  });
+  tap.from.copy(s0).multiplyScalar(1.0008);
+  tap.to.copy(tapTo).multiplyScalar(1.0008);
+  // Bowed up enough to clear the curve of the ground between its ends.
+  tap.bend.copy(s0).multiplyScalar(tap.from.distanceTo(tap.to) ** 2 / 6);
+  tap.on.value = 0;
+  tap.points.visible = lake;
+  root.add(tap.points);
 
   // --- Crawlers: factories on tracks keeping pace with dawn ---------------------------------------
-  // They work a band a few degrees sunward of the terminator, between the heat of noon and the
-  // cold of night, in a line through the first site's latitude, heading toward the night as the
-  // terminator does. Drawn far larger than life (a few kilometres long) so they read.
-  const DAWN = (83 * Math.PI) / 180;
+  // They work the band at DAWN, in a line through the first site's latitude, heading toward the
+  // night as the terminator does. Drawn far larger than life (a few kilometres long) so they read.
   const CRAWLERS = 24;
   const nCrawl = Math.min(CRAWLERS, Math.round(6 + 60 * mined));
   const across = s0.clone().addScaledVector(sunDir, -s0.dot(sunDir)).normalize();
@@ -206,10 +268,43 @@ const mercury: Kind = (ctx) => {
   });
   const cMat = new T.Matrix4();
   const cScale = new T.Vector3();
-  scene.add(crawlers, crawlLamps.points, crawlGlow.points);
+  root.add(crawlers, crawlLamps.points, crawlGlow.points);
+  // The train lengthening along the whole dawn line, from the first crawlers toward both poles:
+  // their hot glass and lamps, read as a line of light once the planet is small.
+  const TRAIN = crawlStory ? 1400 : 0;
+  const trainPos: number[] = [];
+  const trainBorn: number[] = [];
+  for (let j = 0; j < TRAIN; j++) {
+    const phi = (r() * 2 - 1) * 1.45;
+    const n = sunDir
+      .clone()
+      .multiplyScalar(Math.cos(DAWN + (r() - 0.5) * 0.012))
+      .addScaledVector(across, Math.sin(DAWN) * Math.cos(phi))
+      .addScaledVector(along, Math.sin(DAWN) * Math.sin(phi))
+      .normalize()
+      .multiplyScalar(1.0006);
+    trainPos.push(n.x, n.y, n.z);
+    trainBorn.push(Math.min(0.99, (Math.abs(phi) / 1.45) * 0.9 + r() * 0.08));
+  }
+  const train = makeDots(ctx, {
+    positions: trainPos.length ? trainPos : [0, 0, 0],
+    born: trainBorn.length ? trainBorn : [1],
+    colour: "#ff8a3a",
+    colourB: "#fff1d8",
+    size: 0.002,
+    minPx: 1.2,
+    maxPx: 3,
+    gain: 1.7,
+    twinkle: 0.4,
+  });
+  train.built.value = 0;
+  train.points.visible = crawlStory;
+  root.add(train.points);
 
-  // --- Mass drivers: a coil track at a site, flinging a stream away from the Sun ----------------
+  // --- Mass drivers: a coil track at a site, flinging a stream off the planet --------------------
   const DRIVERS = 12;
+  /** The way the working drivers' streams leave, on average. */
+  const streamOut = new T.Vector3();
   const rigs = PLACES.slice(0, DRIVERS).map(([lon, lat], i) => {
     const f = frameAt(lon, lat);
     const start = f.n
@@ -217,17 +312,31 @@ const mercury: Kind = (ctx) => {
       .addScaledVector(f.north, maxR * 1.6 + 0.02)
       .addScaledVector(f.e, 0.08)
       .normalize();
-    // Each track runs west along the band; its stream climbs off the end and away from the Sun,
-    // out toward the swarm's orbit.
-    const a = start.clone().multiplyScalar(1.003);
-    const b = start.clone().addScaledVector(f.e, -0.22).normalize().multiplyScalar(1.006);
+    // Each track runs west along the band; its stream climbs off the end, out toward the swarm's
+    // orbit.
+    const west = start.clone().addScaledVector(f.e, -0.22).normalize().multiplyScalar(1.006);
+    // Followed out as freight, the track fires the other way along the same ground, east, so its
+    // stream leaves away from the Sun, outward.
+    const a = freight ? west : start.clone().multiplyScalar(1.003);
+    const b = freight ? start.clone().multiplyScalar(1.006) : west;
     const dir = b.clone().sub(a).normalize();
     const up = b.clone().normalize();
+    const out = dir
+      .clone()
+      .multiplyScalar(4.5)
+      .addScaledVector(up, 2)
+      .addScaledVector(sunDir, -2.5);
+    if (i < drivers) streamOut.add(out.clone().normalize());
+    // Followed out as freight, each stream is drawn three times as far before it fades.
+    const F = freight ? 3 : 1;
     const rig = makeDriver(ctx, s, m, bag, {
       a,
       b,
-      to: b.clone().addScaledVector(dir, 4.5).addScaledVector(up, 2).addScaledVector(sunDir, -2.5),
-      bend: up.clone().multiplyScalar(0.6).addScaledVector(dir, 0.4),
+      to: b.clone().addScaledVector(out, F),
+      bend: up
+        .clone()
+        .multiplyScalar(0.6 * F)
+        .addScaledVector(dir, 0.4 * F),
       coils: 30,
       coilSize: 0.005,
       slug: 0.0035,
@@ -238,9 +347,55 @@ const mercury: Kind = (ctx) => {
       seed: 110 + i * 3,
       count: 700,
     });
-    scene.add(rig.group);
+    root.add(rig.group);
     return rig;
   });
+  streamOut.normalize();
+
+  // --- The swarm's band in Mercury's sky ----------------------------------------------------------
+  // The collectors on their orbits at 0.6 AU, all round the Sun and so all round Mercury: a belt
+  // along the ecliptic, widest and nearest opposite the Sun, where the streams are going. Each
+  // collector faces the Sun, so from inside the swarm its lit face is seen. Placed at its true
+  // direction and drawn on a sphere kept inside the camera's range.
+  const eclN = new T.Vector3(0, 1, 0).addScaledVector(sunDir, -sunDir.y).normalize();
+  const eclW = eclN.clone().cross(sunDir).normalize();
+  const BAND = freight ? 5000 : 0;
+  const bandPos: number[] = [];
+  const bandBorn: number[] = [];
+  const q = new T.Vector3();
+  let bandFar = 1;
+  for (let j = 0; j < BAND; j++) {
+    const ph = r() * Math.PI * 2;
+    const u = r();
+    const lat = (((r() - 0.5) * 2 * (5 * Math.PI)) / 180) * u;
+    q.copy(sunDir)
+      .multiplyScalar(Math.cos(ph))
+      .addScaledVector(eclW, Math.sin(ph))
+      .multiplyScalar(Math.cos(lat))
+      .addScaledVector(eclN, Math.sin(lat))
+      .multiplyScalar(SWARM_R)
+      .add(sunPos);
+    // Lost in the Sun's glare, and behind it.
+    if (q.clone().normalize().dot(sunDir) > Math.cos((4 * Math.PI) / 180)) continue;
+    q.multiplyScalar(0.05);
+    bandFar = Math.max(bandFar, q.length());
+    bandPos.push(q.x, q.y, q.z);
+    bandBorn.push(Math.min(0.99, u * 0.6 + r() * 0.35));
+  }
+  const band = makeDots(ctx, {
+    positions: bandPos.length ? bandPos : [0, 0, 0],
+    born: bandBorn.length ? bandBorn : [1],
+    colour: "#ffe2a0",
+    colourB: "#fff7e0",
+    size: 1,
+    minPx: 1.2,
+    maxPx: 2.2,
+    gain: 1.4,
+    twinkle: 0.3,
+  });
+  band.built.value = 0;
+  band.points.visible = freight;
+  root.add(band.points);
 
   // --- Camera: at the dawn line facing the Sun, then out to the whole planet --------------------
   const P0 = (siteDir[0] as THREE.Vector3).clone();
@@ -267,9 +422,120 @@ const mercury: Kind = (ctx) => {
     { at: 0.72, d: 3.0, az: az2, el: el2, target: [0, 0, 0] },
     { at: 1, d: 6, az: az3, el: el3, target: [0, 0, 0] },
   ];
+  const xyz = (v: THREE.Vector3): [number, number, number] => [v.x, v.y, v.z];
+  if (crawlStory) {
+    // Low on the night side of the first crawler, looking back past it at the Sun on the
+    // horizon; then up over the train as it lengthens, keeping the first site's mirrors in view
+    // (a bright field that leaves the frame and comes back would flood it twice), and out to
+    // high over the dawn line, which then runs across the planet from pole to pole. Worked out on
+    // the planet, then turned with it.
+    const c = (crawl[0] as (typeof crawl)[number]).at;
+    const cn = c.clone().normalize();
+    const night = sunDir.clone().addScaledVector(cn, -sunDir.dot(cn)).normalize().negate();
+    const sideways = night.clone().cross(cn);
+    const lift = c.clone().addScaledVector(cn, crawlSize * 1.6);
+    const look = (v: THREE.Vector3) => azel(toWorld(v));
+    const [ca0, ce0] = look(
+      night.clone().multiplyScalar(0.82).addScaledVector(sideways, 0.25).addScaledVector(cn, 0.16),
+    );
+    const [ca1, ce1] = look(
+      night.clone().multiplyScalar(0.75).addScaledVector(sideways, 0.3).addScaledVector(cn, 0.42),
+    );
+    const [ca2, ce2] = look(
+      night.clone().multiplyScalar(0.7).addScaledVector(cn, 0.65).addScaledVector(sideways, 0.2),
+    );
+    // Not straight overhead, where the camera's up is undefined: 15 degrees toward the night.
+    const tip = (15 * Math.PI) / 180;
+    const [ca3, ce3] = look(
+      cn.clone().multiplyScalar(Math.cos(tip)).addScaledVector(night, Math.sin(tip)),
+    );
+    // Over the first site's mirrors, sunward of the crawlers, so the field stays in view.
+    const mid = c.clone().lerp(s0, 0.75);
+    shots.splice(
+      0,
+      shots.length,
+      { at: 0, d: crawlSize * 7, az: ca0, el: ce0, target: xyz(toWorld(lift)) },
+      { at: 0.4, d: crawlSize * 22, az: ca1, el: ce1, target: xyz(toWorld(c)) },
+      { at: 0.64, d: 0.3, az: ca2, el: ce2, target: xyz(toWorld(mid)) },
+      { at: 1, d: 3.4, az: ca3, el: ce3, target: [0, 0, 0] },
+    );
+  } else if (glare) {
+    // Low on the night side of the first site, looking across its mirror field into the glare of
+    // the Sun on the horizon; then the story's own pull back, turned with the planet.
+    const look = (v: THREE.Vector3) => azel(toWorld(v));
+    const [ga0, ge0] = look(
+      tSun.clone().multiplyScalar(-0.92).addScaledVector(n0, 0.1).addScaledVector(side, 0.12),
+    );
+    const [ga1, ge1] = look(n0.clone().addScaledVector(tSun, -0.7).addScaledVector(side, 0.3));
+    const [ga2, ge2] = look(
+      n0.clone().multiplyScalar(0.8).addScaledVector(sunDir, -0.55).addScaledVector(side, 0.35),
+    );
+    const [ga3, ge3] = look(
+      n0.clone().multiplyScalar(0.8).addScaledVector(sunDir, 0.05).addScaledVector(side, 0.6),
+    );
+    const aim = P0.clone().addScaledVector(n0, 0.03);
+    // Rising a little first, so the Sun's glare slides off the top of the frame slowly instead
+    // of sweeping out of it in a few steps.
+    const [gm, gme] = look(
+      tSun.clone().multiplyScalar(-0.9).addScaledVector(n0, 0.28).addScaledVector(side, 0.15),
+    );
+    shots.splice(
+      0,
+      shots.length,
+      { at: 0, d: 0.14, az: ga0, el: ge0, target: xyz(toWorld(aim)) },
+      { at: 0.3, d: 0.22, az: gm, el: gme, target: xyz(toWorld(aim)) },
+      { at: 0.55, d: 0.75, az: ga1, el: ge1, target: xyz(toWorld(P0.clone().multiplyScalar(0.8))) },
+      // Aimed between the site and the planet's centre, which keeps the site in the frame as the
+      // camera swings out over the turned planet.
+      { at: 0.78, d: 3.0, az: ga2, el: ge2, target: xyz(toWorld(P0.clone().multiplyScalar(0.45))) },
+      { at: 1, d: 6, az: ga3, el: ge3, target: [0, 0, 0] },
+    );
+  } else if (lake) {
+    // Over the one lake through most of the story, then back to see it on the morning band.
+    const [la0, le0] = azel(
+      n0.clone().multiplyScalar(0.75).addScaledVector(tSun, -0.6).addScaledVector(side, 0.25),
+    );
+    const [la1, le1] = azel(
+      n0.clone().multiplyScalar(0.9).addScaledVector(tSun, -0.35).addScaledVector(side, 0.3),
+    );
+    const [la2, le2] = azel(
+      n0.clone().multiplyScalar(0.8).addScaledVector(tSun, -0.6).addScaledVector(side, 0.35),
+    );
+    const [la3, le3] = azel(
+      n0.clone().multiplyScalar(0.8).addScaledVector(sunDir, -0.45).addScaledVector(side, 0.45),
+    );
+    const mid = P0.clone().multiplyScalar(0.55);
+    shots.splice(
+      0,
+      shots.length,
+      { at: 0, d: 0.2, az: la0, el: le0, target: xyz(P0) },
+      { at: 0.4, d: 0.13, az: la1, el: le1, target: xyz(P0) },
+      { at: 0.65, d: 0.35, az: la2, el: le2, target: xyz(P0) },
+      { at: 1, d: 1.5, az: la3, el: le3, target: xyz(mid) },
+    );
+  } else if (freight) {
+    // On Mercury's sunward side and off to one side of the streams, looking out past the planet's
+    // lit face as they fly away from the Sun toward the swarm's band.
+    const w = eclN.clone().cross(sunDir).normalize();
+    if (w.dot(streamOut) < 0) w.negate();
+    const ahead = sunDir.clone().multiplyScalar(-8).addScaledVector(w, 4);
+    const from = sunDir.clone().multiplyScalar(7).addScaledVector(w, -2).addScaledVector(eclN, 1.5);
+    const [fa, fe] = azel(from.clone().sub(ahead));
+    // Round over the sites onto the day side, then out behind the streams.
+    const [da, de] = azel(n0.clone().multiplyScalar(0.7).addScaledVector(sunDir, 0.55));
+    shots[2] = { at: 0.72, d: 4, az: da, el: de, target: [0, 0, 0] };
+    shots[3] = { at: 1, d: from.distanceTo(ahead), az: fa, el: fe, target: xyz(ahead) };
+  }
   for (const k of shots) {
     while (k.az - az0 > Math.PI) k.az -= Math.PI * 2;
     while (az0 - k.az > Math.PI) k.az += Math.PI * 2;
+  }
+  // Each shot turns the short way from the one before.
+  for (let i = 1; i < shots.length; i++) {
+    const k = shots[i] as Shot;
+    const prev = (shots[i - 1] as Shot).az;
+    while (k.az - prev > Math.PI) k.az -= Math.PI * 2;
+    while (prev - k.az > Math.PI) k.az += Math.PI * 2;
   }
   // Narrow screens back off so the planet fits across.
   const beats = storyBeats(ctx);
@@ -303,6 +569,21 @@ const mercury: Kind = (ctx) => {
       mirrors.update(time, px);
       oxygen.on.value = 1 - 0.5 * ramp(p, 0.4, 1);
       oxygen.update(time, px);
+      if (lake) {
+        tap.on.value = ramp(p, 0.15, 0.35);
+        tap.len.value = 1.05 * ramp(p, 0.15, 0.4);
+        tap.update(time, px);
+      }
+      if (crawlStory) {
+        train.built.value = ramp(p, 0.55, 0.95);
+        train.update(time, px);
+      }
+      if (freight) {
+        // Kept inside the camera's range, as the Sun is.
+        band.points.scale.setScalar(Math.min(1, (camera.far * 0.35) / bandFar));
+        band.built.value = ramp(p, 0.3, 0.85);
+        band.update(time, px);
+      }
       // The crawler line lengthens as the work spreads, each new crawler rolling out.
       const crawling = 1 + (nCrawl - 1) * grow(p, 0);
       for (let j = 0; j < CRAWLERS; j++) {
@@ -332,6 +613,9 @@ const mercury: Kind = (ctx) => {
       world.dispose();
       mirrors.dispose();
       oxygen.dispose();
+      tap.dispose();
+      train.dispose();
+      band.dispose();
       crawlLamps.dispose();
       crawlGlow.dispose();
       for (const rig of rigs) rig.dispose();

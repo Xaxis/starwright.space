@@ -75,4 +75,4 @@ risks: >-
 scene:
   kind: mercury
   focus: A line of crawlers on Mercury's dawn line, the Sun low behind them.
-  params: { mined: 0.2, drivers: 4 }
+  params: { mined: 0.2, drivers: 4, motif: crawlers }

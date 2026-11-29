@@ -42,4 +42,4 @@ inventions: [mirror-glove]
 scene:
   kind: machine
   focus: A robot arm and hand learning a new assembly task, then teaching it to the next robot.
-  params: { shape: arm, spin: 0.3 }
+  params: { shape: arm, spin: 0.3, act: teach }

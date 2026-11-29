@@ -39,4 +39,4 @@ inventions: [glint-link]
 scene:
   kind: network
   focus: A swarm of collectors winking in sequence as a command sweeps across it.
-  params: { shape: system, nodes: 5000, clusters: 40, links: 0.2, pulses: 0.9 }
+  params: { shape: system, nodes: 5000, clusters: 40, links: 0.2, pulses: 0.9, layout: swarm }

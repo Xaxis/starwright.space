@@ -46,4 +46,4 @@ inventions: [plant-compiler, the-governor]
 scene:
   kind: network
   focus: Designs flowing out from a central model to plants across the map, and measurements flowing back.
-  params: { shape: flat, nodes: 900, clusters: 14, links: 0.5, pulses: 0.8 }
+  params: { shape: flat, nodes: 900, clusters: 14, links: 0.5, pulses: 0.8, layout: hub }

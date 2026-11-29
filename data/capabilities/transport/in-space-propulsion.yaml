@@ -51,4 +51,4 @@ inventions: [moon-metal-hall-drive]
 scene:
   kind: machine
   focus: An electric thruster glowing as it pushes a cargo ship between worlds.
-  params: { shape: engine, spin: 0.4 }
+  params: { shape: engine, spin: 0.4, act: hall }

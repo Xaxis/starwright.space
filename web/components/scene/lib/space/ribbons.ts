@@ -15,6 +15,7 @@ attribute vec3 aA;
 attribute vec3 aB;
 attribute vec2 aT;       // distance along the whole line at A and at B, 0 to 1
 attribute vec3 aCorner;  // end (0 at A, 1 at B), side (-1 or 1), line's threshold
+attribute float aDies;   // the share at which the line goes out again
 attribute float aSeed;
 uniform vec2 uRes;
 uniform float uWidth;
@@ -38,7 +39,7 @@ void main() {
   gl_Position = c;
   vAlong = mix(aT.x, aT.y, aCorner.x);
   vSide = aCorner.y;
-  vOn = smoothstep(aCorner.z, aCorner.z + 0.03, uBuilt);
+  vOn = smoothstep(aCorner.z, aCorner.z + 0.03, uBuilt) * (1.0 - smoothstep(aDies, aDies + 0.05, uBuilt));
   vSeed = aSeed;
   ${VERT_TAIL}
 }`;
@@ -83,6 +84,8 @@ export interface RibbonLine {
   points: THREE.Vector3[];
   /** Share at which this line appears, 0 to 1. */
   born?: number;
+  /** Share at which it fades out again (never, unless set). */
+  dies?: number;
   seed?: number;
 }
 
@@ -148,6 +151,7 @@ export function makeRibbons(ctx: KindContext, lines: RibbonLine[], o: RibbonOpti
   const TT = new Float32Array(segs * 4 * 2);
   const C = new Float32Array(segs * 4 * 3);
   const S = new Float32Array(segs * 4);
+  const D = new Float32Array(segs * 4);
   const index: number[] = [];
   /** First segment of each line. */
   const start: number[] = [];
@@ -199,6 +203,7 @@ export function makeRibbons(ctx: KindContext, lines: RibbonLine[], o: RibbonOpti
         const j = k * 4 + v;
         C.set([e as number, s as number, line.born ?? 0], j * 3);
         S[j] = line.seed ?? li * 0.137;
+        D[j] = line.dies ?? 9;
       });
       const b = k * 4;
       index.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
@@ -215,6 +220,7 @@ export function makeRibbons(ctx: KindContext, lines: RibbonLine[], o: RibbonOpti
   geo.setAttribute("aT", aT);
   geo.setAttribute("aCorner", new T.BufferAttribute(C, 3));
   geo.setAttribute("aSeed", new T.BufferAttribute(S, 1));
+  geo.setAttribute("aDies", new T.BufferAttribute(D, 1));
   geo.setIndex(index);
   const uniforms = {
     uTime: { value: 0 },

@@ -77,4 +77,4 @@ risks: >-
 scene:
   kind: launch
   focus: Iron-jacketed slugs leaving a coil track on the Moon, one every few seconds.
-  params: { method: mass-driver, cadence: 1, world: moon }
+  params: { method: mass-driver, cadence: 1, world: moon, payload: iron }

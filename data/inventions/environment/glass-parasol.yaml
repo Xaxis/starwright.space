@@ -92,4 +92,4 @@ risks: >-
 scene:
   kind: launch
   focus: A mass driver on the Moon throwing a stream of glinting glass flakes toward the point between Earth and Sun.
-  params: { method: mass-driver, world: moon, cadence: 0.6 }
+  params: { method: mass-driver, world: moon, cadence: 0.6, payload: glass }

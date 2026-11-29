@@ -48,4 +48,4 @@ inventions: [tidecell]
 scene:
   kind: field
   focus: Rows of electric smelters and hydrogen towers where blast furnaces stood.
-  params: { unit: fab, count: 240, terrain: plain }
+  params: { unit: fab, count: 240, terrain: plain, replaces: furnace }

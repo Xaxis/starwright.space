@@ -5,9 +5,11 @@
  * swings through the Sun's reflection. The fleet is a flotilla of sails through deep space.
  */
 import type * as THREE from "three";
+import flake from "./flake.ts";
 import { type Kit, type Model, ramp } from "./kit.ts";
 import ribbon from "./ribbon.ts";
 import { belt, laserLink } from "./sails.ts";
+import sentinel from "./sentinel.ts";
 
 const SPAN = 6;
 
@@ -16,6 +18,10 @@ const FILM = "#cdd2da";
 export default function sail(kit: Kit): Model {
   // A glass ribbon drawn in space shares the sail's place in the data, not its film.
   if (kit.act === "ribbon") return ribbon(kit);
+  // A mesosphere flake is a wafer far smaller than a sail, hovering over the Earth's limb.
+  if (kit.act === "flake") return flake(kit);
+  // A sentinel's square sail holds a station sunward of the Earth, with the Earth in view.
+  if (kit.act === "sentinel") return sentinel(kit);
   const { T, m } = kit;
   // Foil freight: the sail is a sheet of metal, brushed and seamed, not ripstop film.
   const foil = kit.act === "freight";

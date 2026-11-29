@@ -43,4 +43,4 @@ inventions: [protein-ladder, potential-staircase]
 scene:
   kind: field
   focus: Brine wells and leach tanks across a desert basin, each feeding a refinery beside it.
-  params: { unit: well, count: 600, terrain: desert }
+  params: { unit: well, count: 600, terrain: desert, pour: true }

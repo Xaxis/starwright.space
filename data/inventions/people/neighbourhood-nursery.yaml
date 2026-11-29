@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: network
   focus: Neighbourhood nurseries as small clusters, each linking older carers to the young families around them.
-  params: { shape: flat, nodes: 1200, clusters: 30, links: 0.4, pulses: 0.5 }
+  params: { shape: flat, nodes: 1200, clusters: 30, links: 0.4, pulses: 0.5, motif: care }

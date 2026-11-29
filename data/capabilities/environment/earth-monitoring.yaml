@@ -50,4 +50,4 @@ inventions: [heat-census, air-census]
 scene:
   kind: network
   focus: Earth wrapped in a web of satellites and ground stations, each pulse a new measurement coming in.
-  params: { shape: globe, nodes: 2500, clusters: 20, links: 0.5, pulses: 0.7 }
+  params: { shape: globe, nodes: 2500, clusters: 20, links: 0.5, pulses: 0.7, motif: sensing, layout: orbits }

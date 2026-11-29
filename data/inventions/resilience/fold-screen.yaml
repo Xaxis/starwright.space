@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: lattice
   focus: A protein folding from its chain, its active site lighting up as the screen matches its shape to a hazard fold.
-  params: { structure: protein, defects: 0.1 }
+  params: { structure: protein, defects: 0.1, act: fold }

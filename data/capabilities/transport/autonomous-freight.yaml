@@ -44,4 +44,4 @@ inventions: [load-commons]
 scene:
   kind: network
   focus: Depots and corridors across a continent, with loads flowing between them day and night.
-  params: { shape: flat, nodes: 1200, clusters: 30, links: 0.6, pulses: 0.9 }
+  params: { shape: flat, nodes: 1200, clusters: 30, links: 0.6, pulses: 0.9, motif: freight }

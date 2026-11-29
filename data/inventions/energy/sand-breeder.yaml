@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: replicator
   focus: One factory in the dunes, roofed in its own panels, then two, then four, spreading across the desert.
-  params: { unit: fab, generations: 8, closure: 0.9 }
+  params: { unit: fab, generations: 8, closure: 0.9, world: desert }

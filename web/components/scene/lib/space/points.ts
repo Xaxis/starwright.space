@@ -129,6 +129,7 @@ uniform float uRef;
 uniform vec3 cA;
 uniform vec3 cB;
 uniform vec3 uGap;       // a direction kept clear (xyz), as a unit vector times the gap's cosine
+uniform vec4 uCaps[3];   // more clear caps: a unit direction (xyz) and the cap's cosine (w; 0 none)
 uniform float uGlint;
 varying vec3 vColour;
 varying float vAlpha;
@@ -147,6 +148,11 @@ void main() {
   float on = smoothstep(aBorn.x, aBorn.x + 0.015, uBuilt);
   float gl = length(uGap);
   if (gl > 0.0) on *= 1.0 - smoothstep(gl - 0.015, gl, dot(normalize(p), uGap / gl));
+  // A cap's soft edge scales with the cap, so a cap a few degrees across is not all edge.
+  for (int k = 0; k < 3; k++) {
+    vec4 c = uCaps[k];
+    if (c.w > 0.0) on *= 1.0 - smoothstep(c.w - max(0.3 * (1.0 - c.w), 1e-4), c.w, dot(normalize(p), c.xyz));
+  }
   float glint = 1.0 + uGlint * pow(max(0.5 + 0.5 * sin(th * 3.0 + aBorn.y * 40.0 + uTime * 0.7), 0.0), 8.0);
   vColour = mix(cA, cB, aBorn.y) * glint;
   vAlpha = on * pointFade(mv, 1.0);
@@ -195,6 +201,7 @@ export function makeOrbiting(ctx: KindContext, o: OrbitingOptions): PointSet {
     uSpeed: { value: o.speed },
     uRef: { value: o.ref },
     uGap: { value: new T.Vector3() },
+    uCaps: { value: [new T.Vector4(), new T.Vector4(), new T.Vector4()] },
     uGlint: { value: o.glint ?? 0.8 },
   });
   return finish(ctx, geo, mat, uniforms);
@@ -300,6 +307,7 @@ uniform float uFan;       // 0: the stream swells mid-way; 1: it spreads as it g
 uniform float uAccel;     // 1 even; higher starts slow and speeds up, as on a driver
 uniform float uPackets;   // 0 a smooth stream; n bunches it into n packets in flight
 uniform float uShare;     // share of the packets (or points) flying: a cadence that builds up
+uniform float uGlint;     // flakes that flash as they tumble, catching the Sun
 uniform vec3 cA;
 uniform vec3 cB;
 varying vec3 vColour;
@@ -326,7 +334,8 @@ void main() {
   float a = uOn * smoothstep(0.0, 0.03, s0) * (1.0 - smoothstep(0.82, 1.0, s0));
   a *= smoothstep(order, order + 0.06, uShare * 1.06);
   a *= 1.0 - smoothstep(uLen - 0.05, uLen, s);
-  vColour = mix(cA, cB, s);
+  float glint = 1.0 + uGlint * pow(max(0.5 + 0.5 * sin(aSeed.y * 53.0 + aSeed.z * 31.0 + s * 40.0 + uTime * 1.3), 0.0), 8.0);
+  vColour = mix(cA, cB, s) * glint;
   vAlpha = a * pointFade(mv, 1.0);
   gl_PointSize = pointPx(mv, 1.0) * step(0.004, a);
   ${VERT_TAIL}
@@ -340,6 +349,8 @@ export interface FlowOptions extends Common {
   fan?: number;
   accel?: number;
   packets?: number;
+  /** How brightly each point flashes as it tumbles, like a flake catching the Sun (0, none). */
+  glint?: number;
 }
 
 export interface Flow extends PointSet {
@@ -383,6 +394,7 @@ export function makeFlow(ctx: KindContext, o: FlowOptions): Flow {
     uAccel: { value: o.accel ?? 1 },
     uPackets: { value: o.packets ?? 0 },
     uShare: { value: 1 },
+    uGlint: { value: o.glint ?? 0 },
   });
   const set = finish(ctx, geo, mat, uniforms);
   return {

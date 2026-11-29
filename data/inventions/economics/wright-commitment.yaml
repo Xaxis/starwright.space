@@ -92,4 +92,4 @@ risks: >-
 scene:
   kind: field
   focus: A field of panels doubling, and doubling again, as the price ceiling steps down the curve.
-  params: { unit: panel, count: 4000, terrain: desert }
+  params: { unit: panel, count: 4000, terrain: desert, pace: doublings }

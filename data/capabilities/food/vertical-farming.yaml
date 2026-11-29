@@ -39,4 +39,4 @@ inventions: [daylight-piped-farm]
 scene:
   kind: field
   focus: Stacked towers of growing trays indoors, crops lit tray by tray.
-  params: { unit: tower, count: 300, terrain: city }
+  params: { unit: tower, count: 300, terrain: city, lights: trays }

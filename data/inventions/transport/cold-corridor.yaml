@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: lattice
   focus: The superconductor's crystal, its defects pinning the magnetic field lines that hold the train up.
-  params: { structure: perovskite, defects: 0.3 }
+  params: { structure: perovskite, defects: 0.3, act: pin }

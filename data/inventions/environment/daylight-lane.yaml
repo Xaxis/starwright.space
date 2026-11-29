@@ -92,4 +92,4 @@ risks: >-
 scene:
   kind: swarm
   focus: The swarm around the Sun, with a clear lane of sunlight through it pointing at a small blue Earth.
-  params: { built: 0.85, radiusAu: 0.6 }
+  params: { built: 0.85, radiusAu: 0.6, motif: cone }

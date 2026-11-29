@@ -76,4 +76,4 @@ risks: >-
 scene:
   kind: lattice
   focus: A lanmodulin protein closing around one rare earth ion and passing its neighbour by.
-  params: { structure: protein, defects: 0.05 }
+  params: { structure: protein, defects: 0.05, act: bind }

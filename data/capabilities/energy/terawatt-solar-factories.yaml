@@ -47,4 +47,4 @@ inventions: [sand-breeder]
 scene:
   kind: field
   focus: A desert factory town making panels, its roofs and the land around it covered in the panels it makes.
-  params: { unit: fab, count: 300, terrain: desert }
+  params: { unit: fab, count: 300, terrain: desert, beside: panel }

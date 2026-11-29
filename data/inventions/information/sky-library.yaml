@@ -90,4 +90,4 @@ risks: >-
 scene:
   kind: network
   focus: One beam from orbit lighting thousands of receivers across a continent at once.
-  params: { shape: globe, nodes: 5000, clusters: 40, links: 0.1, pulses: 1 }
+  params: { shape: globe, nodes: 5000, clusters: 40, links: 0.1, pulses: 1, motif: beam }

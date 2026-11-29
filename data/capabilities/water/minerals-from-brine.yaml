@@ -48,4 +48,4 @@ inventions: [zero-brine-desalinator]
 scene:
   kind: field
   focus: Settling tanks and salt pans beside a desalination plant, each holding a different mineral as the brine thickens.
-  params: { unit: tank, count: 150, terrain: sea }
+  params: { unit: tank, count: 150, terrain: desert, beside: pans }

@@ -8,9 +8,18 @@
  * in order from the inside out, so a lit construction front sweeps outward, each copy fed by its
  * nearest finished neighbour, and the links between them draw the colony's family tree.
  *
- * Params: unit (cube, arm, cell or fab), generations (1 to 12), closure (0 to 1).
+ * Params: unit (cube, arm, cell or fab), generations (1 to 12), closure (0 to 1), world (fab only:
+ * the Moon, or a desert on Earth) and motif, what the lineage shows besides copying:
+ *   key     each new copy stands finished but dark until its key flies in from the register
+ *   term    each branch of the family tree is lit only while its licence is valid; licences run
+ *           out in turn, the branch dims until it is renewed, and flares as it is
+ *   coupon  each copy, once lit, sends a stream of its output home, gold, so the stream thickens
+ *           with every doubling
+ *   container  (cube) each copy is a shipping container on a rural site; the first opens out into
+ *           its workshop, its sides folding down into decks, and the next takes shape beside it
  */
 
+import type * as THREE from "three";
 import { rng } from "../lib/particles.ts";
 import { makeFlow, makeGlows, makeLinks } from "../lib/systems/glow.ts";
 import { growMaterial, makeClock, makeCrowd, type Part } from "../lib/systems/grow.ts";
@@ -50,6 +59,11 @@ const replicator: Kind = (ctx) => {
     : "fab";
   const G = Math.max(1, Math.min(12, Math.round(Number(ctx.params.generations ?? 8)) || 8));
   const closure = Math.max(0, Math.min(1, Number(ctx.params.closure ?? 0.9)));
+  const desert = unitName === "fab" && ctx.params.world === "desert";
+  const motif = (["key", "term", "coupon", "container"] as const).find(
+    (m) => m === ctx.params.motif,
+  );
+  const container = motif === "container" && unitName === "cube";
   const N = 2 ** G;
   const rand = rng(31 + G);
   const s = shapes(T);
@@ -61,8 +75,9 @@ const replicator: Kind = (ctx) => {
   const spin = { pivot: [0, 0, 0] as [number, number, number], axis: "y" as const, speed: 0.45 };
   /** Machines are printed layer by layer; cells swell and divide. */
   const mode = unitName === "cell" ? ("pop" as const) : ("print" as const);
-  const height = { fab: 9.7, cube: 2, arm: 2.7, cell: 1.45 }[unitName];
-  const how = { grow: mode, height };
+  const height = container ? 2.7 : { fab: 9.7, cube: 2, arm: 2.7, cell: 1.45 }[unitName];
+  // Licences drive each copy's lights from the kind, so every look follows its copy's power.
+  const how = { grow: mode, height, power: motif === "key" || motif === "term" };
   const extra: Record<string, InstanceType<typeof T.MeshStandardMaterial>> = {
     melt: growMaterial(ctx, clock, {
       ...how,
@@ -115,12 +130,66 @@ const replicator: Kind = (ctx) => {
       flicker: 0.2,
     }),
   };
+  // A container's steel, painted in the record's colour, dulled by weather.
+  const paintColour = new T.Color(accent).lerp(new T.Color("#5a5048"), 0.35).getStyle();
+  if (container)
+    extra.paint = growMaterial(ctx, clock, {
+      ...how,
+      colour: paintColour,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+  /** A container's long side: a ribbed steel wall, lying in x and y from its foot at y = 0. */
+  const sideWall = () => {
+    const ribs = [s.box(5.9, 2.36, 0.05, 0, 1.18, 0)];
+    for (let k = -5; k <= 5; k++) ribs.push(s.box(0.12, 2.3, 0.09, k * 0.53, 1.18, 0));
+    return s.merge(ribs);
+  };
   let def: Replica;
-  if (unitName === "fab") {
-    // A seed factory of cast basalt, roofed and winged in the panels it makes, its melt glowing.
+  if (container) {
+    // A twenty-foot shipping container, closed: ribbed sides, cast corners, the doors at one end
+    // with their locking bars, and a lamp over them.
+    const corners: THREE.BufferGeometry[] = [];
+    for (const x of [-2.97, 2.97])
+      for (const z of [-1.16, 1.16])
+        for (const y of [0.07, 2.52]) corners.push(s.box(0.18, 0.15, 0.18, x, y, z));
+    const sides = [sideWall(), sideWall()];
+    (sides[0] as THREE.BufferGeometry).translate(0, 0.12, 1.2);
+    (sides[1] as THREE.BufferGeometry).translate(0, 0.12, -1.2);
     def = {
       parts: [
-        P(s.box(12, 4.5, 9, 0, 2.25, 0), "basalt"),
+        P(
+          s.merge([
+            ...sides,
+            s.box(6.06, 0.12, 2.44, 0, 2.53, 0),
+            s.box(0.08, 2.4, 2.4, -2.99, 1.3, 0),
+            s.box(0.08, 2.4, 2.4, 2.99, 1.3, 0),
+          ]),
+          "paint",
+        ),
+        P(
+          s.merge([
+            ...corners,
+            s.box(6.06, 0.14, 2.44, 0, 0.07, 0),
+            ...[-0.85, -0.35, 0.35, 0.85].map((z) => s.box(0.06, 2.3, 0.05, 3.05, 1.3, z)),
+          ]),
+          "dark",
+        ),
+        P(s.box(0.12, 0.08, 0.3, 3.08, 2.42, 0), "slit"),
+        P(s.decal(7.4, 3.6), "shadow"),
+      ],
+      size: [6.1, 2.5, 2.6],
+      step: 8.5,
+      terrain: "plain",
+      sky: "plain",
+      lights: [{ at: [3.12, 2.42, 0], colour: accent }],
+    };
+  } else if (unitName === "fab") {
+    // A seed factory of cast basalt, roofed and winged in the panels it makes, its melt glowing. In
+    // a desert it is built of the pale sand it melts.
+    def = {
+      parts: [
+        P(s.box(12, 4.5, 9, 0, 2.25, 0), desert ? "white" : "basalt"),
         P(
           s.merge([
             s.box(12.4, 0.2, 9.4, 0, 4.6, 0),
@@ -144,8 +213,8 @@ const replicator: Kind = (ctx) => {
       ],
       size: [29, 9, 9.5],
       step: 34,
-      terrain: "regolith",
-      sky: "regolith",
+      terrain: desert ? "desert" : "regolith",
+      sky: desert ? "desert" : "regolith",
       lights: [
         { at: [-4.5, 9.2, -3.4], colour: accent },
         { at: [3, 3.1, 8.2], colour: "#ff7a2a" },
@@ -266,12 +335,16 @@ const replicator: Kind = (ctx) => {
     const half = 2 ** (g - 1);
     start[k] = g - 1 + 0.55 * ((k - half) / half);
   }
-  // Each copy's supplier: the nearest copy already finished when it starts.
+  // Under a key, a finished copy waits this long (in generations) for its key before it lights,
+  // and only a lit copy can build.
+  const WAIT = motif === "key" ? 0.22 : 0;
+  // Each copy's supplier: the nearest copy already working when it starts.
   const supplier = new Int32Array(N);
   const cellSize = def.step * 1.5;
   const buckets = new Map<string, number[]>();
   const key = (x: number, z: number) => `${Math.floor(x / cellSize)},${Math.floor(z / cellSize)}`;
-  const finish = (j: number) => (start[j] as number) + (j === 0 ? 1 : BUILD);
+  const built = (j: number) => (start[j] as number) + (j === 0 ? 1 : BUILD);
+  const finish = (j: number) => built(j) + (j === 0 ? 0 : WAIT);
   buckets.set(key(0, 0), [0]);
   for (let k = 1; k < N; k++) {
     const x = pos[k * 3] as number;
@@ -322,9 +395,10 @@ const replicator: Kind = (ctx) => {
   const final = frame(N);
   /**
    * The story's clock in generations: the seed's first copy under way at 0, all built and lit at 1
-   * (the last copy's lights are full a fifth of a generation after it is finished).
+   * (the last copy's lights are full a fifth of a generation after it is finished, or after its
+   * key arrives).
    */
-  const gens = (p: number) => mix(0.18, G + 0.3, p);
+  const gens = (p: number) => mix(0.18, G + 0.3 + WAIT * 1.3, p);
 
   // --- Sky and ground ----------------------------------------------------------------------------
   const preset = SKIES[def.sky] ?? (SKIES.void as (typeof SKIES)["void"]);
@@ -337,12 +411,111 @@ const replicator: Kind = (ctx) => {
   const azStart = 0.95;
   const azEnd = 1.95;
   const viewAz = azStart + Math.PI;
-  const skyEarth = unitName === "fab" ? makeSkyEarth(ctx, sky, viewAz + 0.28, 0.1) : undefined;
+  const skyEarth =
+    unitName === "fab" && !desert ? makeSkyEarth(ctx, sky, viewAz + 0.28, 0.1) : undefined;
   if (skyEarth) scene.add(skyEarth.group);
 
   // --- The copies, their lights and their family tree --------------------------------------------
-  const copies = makeCrowd(ctx, def.parts, allLooks, matrices, grow, seed);
+  // Each copy's power: what its licence lets its lights show (1 when there is no licence).
+  const power = new Float32Array(N).fill(1);
+  // The first container is drawn on its own, so its sides can open; the crowd leaves it out.
+  const crowdMatrices = matrices.slice();
+  if (container) new T.Matrix4().makeScale(0, 0, 0).toArray(crowdMatrices, 0);
+  const copies = makeCrowd(
+    ctx,
+    def.parts,
+    allLooks,
+    crowdMatrices,
+    grow,
+    seed,
+    undefined,
+    how.power ? power : undefined,
+  );
   scene.add(copies.group);
+
+  // The first container opening: its long sides swing down on their feet into decks, and the
+  // workshop inside lights up: a bench with a lathe, shelves of kit, a generator, a lamp overhead.
+  const opening = (() => {
+    if (!container) return undefined;
+    const group = new T.Group();
+    group.position.set(pos[0] as number, 0, pos[2] as number);
+    const paint = new T.MeshStandardMaterial({
+      color: paintColour,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const dark = new T.MeshStandardMaterial({ color: "#24272e", roughness: 0.6, metalness: 0.4 });
+    const steel = new T.MeshStandardMaterial({ color: "#9aa1ab", roughness: 0.4, metalness: 0.7 });
+    const kit = new T.MeshStandardMaterial({
+      color: "#202020",
+      emissive: accent,
+      emissiveIntensity: 0,
+    });
+    const lamp = new T.MeshStandardMaterial({
+      color: "#303030",
+      emissive: "#ffe2b0",
+      emissiveIntensity: 0,
+    });
+    const shell = s.merge([
+      s.box(6.06, 0.12, 2.44, 0, 2.53, 0),
+      s.box(0.08, 2.4, 2.4, -2.99, 1.3, 0),
+      s.box(0.08, 2.4, 2.4, 2.99, 1.3, 0),
+    ]);
+    const base = s.merge([
+      s.box(6.06, 0.14, 2.44, 0, 0.07, 0),
+      ...[-2.97, 2.97].flatMap((x) => [-1.16, 1.16].map((z) => s.box(0.16, 2.59, 0.16, x, 1.3, z))),
+    ]);
+    const bench = s.merge([
+      s.box(2.4, 0.08, 0.7, -1.2, 0.95, -0.75),
+      s.box(0.08, 0.8, 0.6, -2.3, 0.55, -0.75),
+      s.box(0.08, 0.8, 0.6, -0.1, 0.55, -0.75),
+      s.box(1, 0.9, 0.8, 1.3, 0.59, 0.65),
+    ]);
+    const lathe = s.merge([
+      s.cyl(0.12, 0.12, 0.9, -1.4, 1.15, -0.75, 10, false, Math.PI / 2),
+      s.box(0.3, 0.35, 0.3, -1.95, 1.17, -0.75),
+      s.box(0.4, 1.9, 1.8, 2.6, 1.1, 0),
+    ]);
+    const boxes: THREE.BufferGeometry[] = [];
+    for (let row = 0; row < 3; row++)
+      for (let k = 0; k < 3; k++)
+        boxes.push(s.box(0.3, 0.32, 0.45, 2.55, 0.45 + row * 0.6, -0.6 + k * 0.6));
+    const kitGeo = s.merge(boxes);
+    const lampGeo = s.box(4, 0.05, 0.14, 0, 2.44, 0);
+    const geos = [shell, base, bench, lathe, kitGeo, lampGeo];
+    group.add(
+      new T.Mesh(shell, paint),
+      new T.Mesh(base, dark),
+      new T.Mesh(bench, steel),
+      new T.Mesh(lathe, dark),
+      new T.Mesh(kitGeo, kit),
+      new T.Mesh(lampGeo, lamp),
+    );
+    const sides: InstanceType<typeof T.Group>[] = [];
+    for (const side of [1, -1]) {
+      const hinge = new T.Group();
+      hinge.position.set(0, 0.14, side * 1.2);
+      const wall = sideWall();
+      geos.push(wall);
+      hinge.add(new T.Mesh(wall, paint));
+      group.add(hinge);
+      sides.push(hinge);
+    }
+    scene.add(group);
+    return {
+      update(p: number) {
+        // Open over the story's first beat, the lights inside coming on as it does.
+        const open = ramp(p, 0.02, 0.14);
+        for (const [k, hinge] of sides.entries()) hinge.rotation.x = (k ? -1 : 1) * open * 1.53;
+        kit.emissiveIntensity = 1.4 * ramp(p, 0.06, 0.16);
+        lamp.emissiveIntensity = 2.5 * ramp(p, 0.05, 0.12);
+      },
+      dispose() {
+        for (const g of geos) g.dispose();
+        for (const mat of [paint, dark, steel, kit, lamp]) mat.dispose();
+      },
+    };
+  })();
   const nl = def.lights.length;
   const lp = new Float32Array(N * nl * 3);
   const lg = new Float32Array(N * nl * 2);
@@ -359,6 +532,7 @@ const replicator: Kind = (ctx) => {
       lc.set([col.r, col.g, col.b], i * 3);
     });
   }
+  const lcBase = lc.slice();
   const glows = makeGlows(ctx, clock, {
     position: lp,
     grow: lg,
@@ -465,6 +639,97 @@ const replicator: Kind = (ctx) => {
   );
   scene.add(parts.points);
 
+  // Keys: each flies in from the register, the way the imports come, over exactly the time its
+  // copy waits, so the copy lights as its key lands. Their flight runs on the story's clock, not
+  // the scene's, so scrubbing moves them.
+  let keys: ReturnType<typeof makeFlow> | undefined;
+  if (motif === "key") {
+    const kf = {
+      from: [] as number[],
+      to: [] as number[],
+      flow: [] as number[],
+      win: [] as number[],
+    };
+    for (let k = 1; k < N; k++) {
+      const b = built(k);
+      kf.from.push(
+        src.x + (rand() - 0.5) * big * 2,
+        src.y + (rand() - 0.5) * big,
+        src.z + (rand() - 0.5) * big * 2,
+      );
+      kf.to.push(pos[k * 3] as number, h * 1.05, pos[k * 3 + 2] as number);
+      // s = phase + clock / WAIT: 0 as the copy is finished, 1 as its wait ends.
+      kf.flow.push(srcDist * 0.1, (((-b / WAIT) % 1) + 1) % 1, 1 / WAIT, big * 0.09);
+      kf.win.push(b - 0.01, b + WAIT + 0.01);
+    }
+    const gold = new T.Color("#ffe6a0").multiplyScalar(2);
+    const kc = new Float32Array(N - 1 > 0 ? (N - 1) * 3 : 0);
+    for (let k = 0; k < N - 1; k++) kc.set([gold.r, gold.g, gold.b], k * 3);
+    keys = makeFlow(
+      ctx,
+      {
+        from: new Float32Array(kf.from),
+        to: new Float32Array(kf.to),
+        flow: new Float32Array(kf.flow),
+        window: new Float32Array(kf.win),
+        colour: kc,
+      },
+      { rate: 1, min: 2, max: 16, fade: 0.02 },
+    );
+    scene.add(keys.points);
+  }
+
+  // The coupon: once a copy is lit, a thin stream of gold leaves it for home, where the imports
+  // come from, so the stream to the bond's holders thickens with every doubling.
+  let coupon: ReturnType<typeof makeFlow> | undefined;
+  if (motif === "coupon") {
+    const cf = {
+      from: [] as number[],
+      to: [] as number[],
+      flow: [] as number[],
+      win: [] as number[],
+    };
+    const beads = Math.round(1400 * ctx.detail) + 200;
+    const per = Math.max(1, Math.round(beads / N));
+    const every = Math.max(1, Math.ceil(N / beads));
+    const home = src.clone().addScaledVector(srcDir, -srcDist * 0.1);
+    for (let k = 0; k < N; k += every) {
+      for (let j = 0; j < per; j++) {
+        cf.from.push(pos[k * 3] as number, h * 1.1, pos[k * 3 + 2] as number);
+        cf.to.push(
+          home.x + (rand() - 0.5) * big * 3,
+          home.y + (rand() - 0.5) * big,
+          home.z + (rand() - 0.5) * big * 3,
+        );
+        cf.flow.push(srcDist * 0.15, rand(), 0.7 + rand() * 0.6, big * 0.05);
+        cf.win.push(k ? (start[k] as number) + BUILD : -2, 1e3);
+      }
+    }
+    const nb = cf.win.length / 2;
+    const gold = new T.Color("#f3c463").multiplyScalar(1.6);
+    const cc = new Float32Array(nb * 3);
+    for (let k = 0; k < nb; k++) cc.set([gold.r, gold.g, gold.b], k * 3);
+    coupon = makeFlow(
+      ctx,
+      {
+        from: new Float32Array(cf.from),
+        to: new Float32Array(cf.to),
+        flow: new Float32Array(cf.flow),
+        window: new Float32Array(cf.win),
+        colour: cc,
+      },
+      { rate: 0.07, min: 1.2, max: 10, fade: 0.25 },
+    );
+    scene.add(coupon.points);
+  }
+
+  // A term: each branch of the tree (the copies descended from one of the first eight) holds one
+  // licence. Licences run out in turn; a lapsed branch dims until it is renewed, then flares.
+  const B = Math.min(8, N);
+  const branch = new Uint8Array(N);
+  for (let k = 0; k < N; k++) branch[k] = k < B ? k : (branch[supplier[k] as number] as number);
+  const TERM = 14;
+
   // Cells live in a culture: motes of nutrient drift through it.
   const motes =
     unitName === "cell"
@@ -525,8 +790,41 @@ const replicator: Kind = (ctx) => {
       renderer.getSize(size);
       const px = size.y * renderer.getPixelRatio();
       const gc = gens(p);
+      if (motif === "key" || motif === "term") {
+        for (let k = 0; k < N; k++) {
+          let w: number;
+          if (motif === "key") {
+            const at = built(k) + WAIT;
+            const on = ramp(gc, at, at + 0.1);
+            w = on + 0.8 * on * (1 - ramp(gc, at + 0.1, at + 0.4));
+          } else {
+            const u = (((time / TERM + ((branch[k] as number) + 0.5) / B) % 1) + 1) % 1;
+            const lapse = ramp(u, 0.78, 0.82);
+            w = mix(1 - (0.15 * u) / 0.8, 0.18, lapse) + 0.9 * Math.exp(-u * 25);
+          }
+          power[k] = w;
+          for (let j = 0; j < nl; j++) {
+            const i = (k * nl + j) * 3;
+            lc[i] = (lcBase[i] as number) * w;
+            lc[i + 1] = (lcBase[i + 1] as number) * w;
+            lc[i + 2] = (lcBase[i + 2] as number) * w;
+          }
+        }
+        if (copies.power) copies.power.needsUpdate = true;
+        const lcAttr = glows.points.geometry.getAttribute("aColour");
+        lcAttr.needsUpdate = true;
+      }
+      if (keys) {
+        keys.uniforms.uClock.value = gc;
+        keys.update(gc, px);
+      }
+      if (coupon) {
+        coupon.uniforms.uClock.value = gc;
+        coupon.update(time, px);
+      }
       clock.uBuilt.value = gc;
       clock.uTime.value = time;
+      opening?.update(p);
       lineage.uniforms.uClock.value = gc;
       parts.uniforms.uClock.value = gc;
       sky.update(camera, time);
@@ -551,6 +849,9 @@ const replicator: Kind = (ctx) => {
       motes?.dispose();
       lineage.dispose();
       parts.dispose();
+      keys?.dispose();
+      coupon?.dispose();
+      opening?.dispose();
     },
   };
 };

@@ -6,10 +6,13 @@
  *
  * Two records extend the skid with what their electrolyser feeds (skids.ts): a gas fermenter and
  * a dryer making protein flour (act protein), or a water loop and a methane cracker (act cracker).
+ * Two smelters stand in its place (pot.ts): a swing pot through the seasons (act swing) and a
+ * Tidecell through days and nights (act smelt).
  */
 import type * as THREE from "three";
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
 import { type Kit, LOCAL, type Model, ramp } from "./kit.ts";
+import { smelt, swing } from "./pot.ts";
 import { cracker, protein } from "./skids.ts";
 
 const N = 28;
@@ -19,6 +22,9 @@ const AXIS = 1.05;
 const SX = -0.45;
 
 export default function electrolyser(kit: Kit): Model {
+  // An aluminium smelting pot is electrolysis too, but none of the skid's parts.
+  if (kit.act === "swing") return swing(kit);
+  if (kit.act === "smelt") return smelt(kit);
   const { T, m } = kit;
   const root = new T.Group();
   const L = N * PITCH;

@@ -75,4 +75,4 @@ risks: >-
 scene:
   kind: reactor
   focus: A row of cathodes in one glowing salt bath, each growing a different metal.
-  params: { type: thermal, glow: 0.6 }
+  params: { type: thermal, glow: 0.6, vessel: cathodes }

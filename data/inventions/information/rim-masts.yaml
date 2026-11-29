@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: moon
   focus: A crater rim at the lunar south pole lined with slim masts catching the low Sun, their signals reaching rovers on the dark floor below.
-  params: { bases: 0.4, mines: 0.4, telescopes: false }
+  params: { bases: 0.4, mines: 0.4, telescopes: false, motif: masts }

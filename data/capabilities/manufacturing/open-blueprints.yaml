@@ -41,4 +41,4 @@ inventions: [process-genome]
 scene:
   kind: network
   focus: One blueprint flowing out to many factories, each building the same machine.
-  params: { nodes: 800, clusters: 30, links: 0.5, pulses: 0.6, shape: flat }
+  params: { nodes: 800, clusters: 30, links: 0.5, pulses: 0.6, shape: flat, layout: hub }

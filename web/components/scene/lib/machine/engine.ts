@@ -4,13 +4,22 @@
  * turbopumps with their ducts, a manifold ring and the turbine exhaust. When it fires, a plume
  * with shock diamonds streams from the exit. The fleet is a cluster: engines side by side to the
  * edge of sight, the base of a ship too big to see whole.
+ *
+ * Three records fly something other than a rocket: a turbofan on fuel made from sunlight and air
+ * (act turbofan), a cargo tug on Hall thrusters (act hall) and one Hall thruster fed from a spool
+ * of metal wire (act spool).
  */
 import { FRAG_HEAD, FRAG_TAIL, NOISE, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
 import { type Kit, LOCAL, type Model, ramp } from "./kit.ts";
+import { hall, spool } from "./thruster.ts";
+import turbofan from "./turbofan.ts";
 
 const EXIT = -2.3;
 
 export default function engine(kit: Kit): Model {
+  if (kit.act === "turbofan") return turbofan(kit);
+  if (kit.act === "hall") return hall(kit);
+  if (kit.act === "spool") return spool(kit);
   const { T, m } = kit;
   const root = new T.Group();
 

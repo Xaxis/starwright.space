@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: globe
   focus: Three desert data centres around the world, each lighting up as dawn reaches it.
-  params: { solar: 0.6, grid: 0.5, lights: 0.4, look: deserts }
+  params: { solar: 0.6, grid: 0.5, lights: 0.4, look: deserts, sites: dawn }

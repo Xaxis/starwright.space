@@ -8,6 +8,11 @@
  * glowing red, atoms knocked off their sites and brighter grain boundaries. Glass has no grains;
  * its displaced atoms settle back onto their sites as it anneals.
  *
+ * An act gives a record its own subject: a row of tips writing hydrogen off silicon in one pattern
+ * (etch), flux lines pinned at a superconductor's defects (pin), or one protein folding or closing
+ * round an ion, told in lib/matter/protein.ts (fold, bind); a silk-like protein fibre drawn from a
+ * broth (spin, spin.ts); nanotubes flown on a gas stream and laid on a moving tape (kite, kite.ts).
+ *
  * Units are bond lengths. Progress: assembly to 0.32, the macroscopic object to 0.6, many to 1.
  */
 import type * as THREE from "three";
@@ -29,6 +34,16 @@ import {
   storyBeats,
 } from "../lib/matter/common.ts";
 import { type Crystal, makeCrystal, type Structure } from "../lib/matter/crystals.ts";
+import { kiteScene } from "../lib/matter/kite.ts";
+import {
+  type CrystalAct,
+  LATTICE_ACTS,
+  type LatticeAct,
+  makeEtch,
+  makePin,
+} from "../lib/matter/latticeacts.ts";
+import { proteinScene } from "../lib/matter/protein.ts";
+import { spinScene } from "../lib/matter/spin.ts";
 import type { Kind } from "../types.ts";
 
 const STRUCTURES: Structure[] = [
@@ -553,13 +568,33 @@ interface Inst {
   maxR: number;
 }
 
+// An act belongs to one structure: etching to silicon's diamond lattice, pinning to the
+// superconductor's perovskite, folding and binding to a protein.
+const ACT_STRUCTURE: Record<LatticeAct, Structure> = {
+  etch: "diamond",
+  pin: "perovskite",
+  fold: "protein",
+  bind: "protein",
+  spin: "protein",
+  kite: "nanotube",
+};
+
 const lattice: Kind = (ctx) => {
-  const T = ctx.three;
-  const bin = new Bin();
-  const { scene, camera } = ctx;
   const structure = (
     STRUCTURES.includes(ctx.params.structure as Structure) ? ctx.params.structure : "graphene"
   ) as Structure;
+  const named = LATTICE_ACTS.includes(ctx.params.act as LatticeAct)
+    ? (ctx.params.act as LatticeAct)
+    : undefined;
+  const act = named && ACT_STRUCTURE[named] === structure ? named : undefined;
+  // A protein whose subject is its fold is one chain, not a fibre: its own story.
+  if (act === "fold" || act === "bind") return proteinScene(ctx, act);
+  // So are a fibre drawn from a broth and tubes flown on a gas stream: each is a process.
+  if (act === "spin") return spinScene(ctx);
+  if (act === "kite") return kiteScene(ctx);
+  const T = ctx.three;
+  const bin = new Bin();
+  const { scene, camera } = ctx;
   const defects = share(ctx.params.defects, 0.05);
   const xtal: Crystal = makeCrystal(structure, ctx.detail, defects);
   const look = LOOK[structure];
@@ -743,7 +778,8 @@ const lattice: Kind = (ctx) => {
 
   // The tip that sets each atom (diamond) and the hot catalyst a nanotube grows from.
   let tip: THREE.Group | undefined;
-  if (structure === "diamond") {
+  // A row of tips writing hydrogen off silicon replaces the one that sets atoms.
+  if (structure === "diamond" && act !== "etch") {
     tip = new T.Group();
     const coneGeo = bin.add(new T.ConeGeometry(0.9, 5, 24, 1, true));
     coneGeo.rotateX(Math.PI);
@@ -895,12 +931,14 @@ const lattice: Kind = (ctx) => {
     manySpan = Lm * 1.05;
   } else {
     const S = 22 * R;
-    const h = look.h * S;
+    // Superconductor for a maglev car is cut as thick blocks that sit in its cryostats.
+    const h = (act === "pin" ? 0.3 : look.h) * S;
     geom =
       look.shape === "hex"
         ? bin.add(new T.CylinderGeometry(0.5, 0.5, 1, 6, 1, false))
         : bin.add(new T.BoxGeometry(1, 1, 1));
-    const film = xtal.form === "film";
+    // A superconductor is made as tiles, not film.
+    const film = xtal.form === "film" && act !== "pin";
     const top = xtal.base;
     insts.push({
       pos: [0, top - h / 2, 0],
@@ -976,6 +1014,13 @@ const lattice: Kind = (ctx) => {
     },
   ];
   const pose = flight(T, shots);
+  const crystalAct: CrystalAct | undefined =
+    act === "etch"
+      ? makeEtch(ctx, bin, xtal, accent, dc)
+      : act === "pin"
+        ? makePin(ctx, bin, xtal, accent)
+        : undefined;
+  if (crystalAct) scene.add(crystalAct.group);
 
   // Stacks in the yard never rise into the camera's path: where the pull back passes low over a
   // cell, its upper layers (or the whole stack) are left out, an aisle for the camera to fly down.
@@ -1012,7 +1057,9 @@ const lattice: Kind = (ctx) => {
     uHole: { value: 0 },
     uFringe: { value: 1.1 },
     // A solar film's cell lines; a pane of glass has none.
-    uGrid: { value: xtal.form === "film" && structure !== "glass" ? macroSpan / 8 : 0 },
+    uGrid: {
+      value: xtal.form === "film" && structure !== "glass" && act !== "pin" ? macroSpan / 8 : 0,
+    },
     uGrain: { value: macroSpan * look.grain },
     uStretch: { value: new T.Vector3(...look.stretch) },
     uFog: { value: 1000 },
@@ -1102,7 +1149,8 @@ const lattice: Kind = (ctx) => {
       const camD = camera.position.length();
       (back.uniforms.uTime as THREE.IUniform).value = time;
       // Assembly: a share of the atoms already in place at the start, the rest arriving by 0.32.
-      const built = 0.16 + 0.84 * ramp(p, 0, 0.32);
+      // Silicon to be written is a finished crystal from the start.
+      const built = act === "etch" ? 1 : 0.16 + 0.84 * ramp(p, 0, 0.32);
       place.uTime.value = time;
       place.uBuilt.value = built;
       // Glass anneals as it forms: its displaced atoms settle back between the second and third
@@ -1123,7 +1171,9 @@ const lattice: Kind = (ctx) => {
         mix(xtal.site[k0 * 3 + 1] as number, xtal.site[k1 * 3 + 1] as number, fk),
         mix(xtal.site[k0 * 3 + 2] as number, xtal.site[k1 * 3 + 2] as number, fk),
       );
-      (feed.uniforms.uFeed as THREE.IUniform).value = (1 - ramp(p, 0.3, 0.42)) * show;
+      (feed.uniforms.uFeed as THREE.IUniform).value =
+        act === "etch" ? 0 : (1 - ramp(p, 0.3, 0.42)) * show;
+      crystalAct?.update(time, p, pixels, show);
       feed.update(time, p, pixels);
       if (tip) {
         // Its last atom set, the tip withdraws upward out of the frame.

@@ -47,4 +47,4 @@ inventions: [scaffold-free-meat-bioreactor]
 scene:
   kind: cell
   focus: Animal muscle and fat cells multiplying and fusing into fibres in a bioreactor.
-  params: { type: animal, organelles: 0.6, divide: true }
+  params: { type: animal, organelles: 0.6, divide: true, act: fuse }

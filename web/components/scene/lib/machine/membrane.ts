@@ -6,8 +6,10 @@
  * outlet into the flask. The fleet is a plant of cells.
  */
 import type * as THREE from "three";
+import brine from "./brine.ts";
 import { type Kit, type Model, ramp } from "./kit.ts";
 import reactor from "./reactor.ts";
+import vent from "./vent.ts";
 
 const AX = 1.25;
 const HALF = 1.15;
@@ -16,6 +18,12 @@ const SIDE = 1.1;
 export default function membrane(kit: Kit): Model {
   // A self-repairing flow reactor shares the membrane cell's place in the data, not its parts.
   if (kit.act === "rebuild") return reactor(kit);
+  // A cell-free reactor that only works: machines on a DNA template spinning out protein.
+  if (kit.act === "flow") return reactor(kit, "flow");
+  // A zero-brine plant: the batch vessel, the reactor it feeds and the salt pans beyond.
+  if (kit.act === "brine") return brine(kit);
+  // So does a barn's ridge vent, whose ceramic bed cleans the air the barn breathes out.
+  if (kit.act === "vent") return vent(kit);
   const { T, m } = kit;
   const root = new T.Group();
 

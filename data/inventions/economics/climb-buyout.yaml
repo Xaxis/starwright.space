@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: network
   focus: Locked patents opening one by one, their links spreading as new builders use them.
-  params: { shape: flat, nodes: 900, clusters: 18, links: 0.45, pulses: 0.5 }
+  params: { shape: flat, nodes: 900, clusters: 18, links: 0.45, pulses: 0.5, motif: unlock }

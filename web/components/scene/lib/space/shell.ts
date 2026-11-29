@@ -11,6 +11,8 @@
  * 3 floor (a disc on the ground, under a dome): all land.
  *
  * With slag, the land is cast as it is built: molten rock glowing at the front, cooling behind it.
+ * With rock (cylinder), cast rock spreads over the outside of the land strips from the middle out,
+ * a shield against cosmic rays, a warm seam where it is still being laid.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -43,6 +45,7 @@ uniform float uCutLen;  // how far along the axis the cut runs (cylinder)
 uniform float uBuilt;   // share of the shell built
 uniform float uSize;    // half-length (cylinder), ring radius (torus) or radius (sphere)
 uniform float uSlag;    // how hot the freshly cast wall behind the front glows, 0 to 1
+uniform float uRock;    // share of a cylinder's length shielded in cast rock outside, 0 to 1
 varying vec2 vUv;
 varying vec3 vPos;
 varying vec3 vN;
@@ -121,6 +124,14 @@ void main() {
   vec3 glass = vec3(0.006, 0.01, 0.02) + vec3(1.0, 0.85, 0.6) * 0.05 * (0.4 + uLights);
   glass += vec3(0.7, 0.8, 1.0) * pow(max(dot(N, H), 0.0), 200.0) * 2.5;
   c = mix(c, glass, win);
+  if (uRock > 0.0 && uShape < 0.5) {
+    // Cast rock over the land strips, rough and dull; the windows stay clear for the mirrors' light.
+    float reach = uSize * uRock - abs(vPos.y);
+    float laid = smoothstep(-0.04, 0.0, reach) * (1.0 - win);
+    vec3 rock = vec3(0.2, 0.18, 0.16) * (0.65 + 0.6 * fbm(vPos * 9.0));
+    c = mix(c, rock * (mu * 1.3 + 0.035), laid);
+    c += vec3(1.0, 0.45, 0.15) * (1.0 - smoothstep(0.0, 0.06, abs(reach))) * step(uRock, 0.999) * (1.0 - win);
+  }
   // The cut's rim, lit in the record's colour.
   c += cAccent * smoothstep(-0.03, 0.0, edge) * 1.4;
   // The construction front: a seam of welding light where the next section goes on.
@@ -219,6 +230,7 @@ export interface Shell {
     uSun: { value: THREE.Vector3 };
     uCam: { value: THREE.Vector3 };
     uSlag: { value: number };
+    uRock: { value: number };
   };
   /** Turn a world direction into the shell's frame for the cut, and keep the camera current. */
   aim(cutWorld: THREE.Vector3, camera: THREE.Camera): void;
@@ -246,6 +258,7 @@ export function makeShell(
     uTime: { value: 0 },
     uScale: { value: o.scale },
     uSlag: { value: 0 },
+    uRock: { value: 0 },
     cAccent: { value: lin(ctx, ctx.colour) },
   };
   const outerMat = new T.ShaderMaterial({

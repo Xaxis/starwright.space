@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: field
   focus: Stacked indoor trays lit by sunlight piped down through glowing light guides from the roof.
-  params: { unit: tower, count: 200, terrain: city }
+  params: { unit: tower, count: 200, terrain: city, lights: piped }

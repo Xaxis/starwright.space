@@ -96,4 +96,4 @@ risks: >-
 scene:
   kind: machine
   focus: One bright flake hovering in the dark-blue sky at the edge of space, the curve of the Earth below.
-  params: { shape: sail, spin: 0.3 }
+  params: { shape: sail, spin: 0.3, act: flake }

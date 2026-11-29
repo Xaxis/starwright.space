@@ -44,4 +44,4 @@ inventions: [aluminium-tide]
 scene:
   kind: field
   focus: Rows of storage halls beside a solar field, filling by day and emptying through the night.
-  params: { unit: tank, count: 2500, terrain: plain }
+  params: { unit: tank, count: 2500, terrain: plain, beside: panel }

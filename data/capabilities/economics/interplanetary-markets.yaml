@@ -47,4 +47,4 @@ inventions: [light-cone-clearing]
 scene:
   kind: network
   focus: Worlds as clusters, trades crossing between them as slow pulses that settle on arrival.
-  params: { shape: system, nodes: 1000, clusters: 16, links: 0.35, pulses: 0.7 }
+  params: { shape: system, nodes: 1000, clusters: 16, links: 0.35, pulses: 0.7, motif: money }

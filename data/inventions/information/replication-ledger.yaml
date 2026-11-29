@@ -90,4 +90,4 @@ risks: >-
 scene:
   kind: network
   focus: Recipes as nodes that brighten each time a stranger makes one work.
-  params: { shape: flat, nodes: 600, clusters: 20, links: 0.4, pulses: 0.6 }
+  params: { shape: flat, nodes: 600, clusters: 20, links: 0.4, pulses: 0.6, layout: tree }

@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: lattice
   focus: Tubes growing like kites on the gas stream and settling straight onto the moving tape.
-  params: { structure: nanotube, defects: 0.02 }
+  params: { structure: nanotube, defects: 0.02, act: kite }

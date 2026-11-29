@@ -48,4 +48,4 @@ inventions: [mesosphere-flake]
 scene:
   kind: globe
   focus: Sunlight glancing off a faint bright veil high above the oceans.
-  params: { look: oceans, ice: 0.5 }
+  params: { look: oceans, ice: 0.5, veil: 1 }

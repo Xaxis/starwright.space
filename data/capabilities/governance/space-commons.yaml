@@ -45,4 +45,4 @@ inventions: [lunar-claims-registry]
 scene:
   kind: moon
   focus: The lunar south pole, its sunlit ridges and shadowed craters marked out as registered, time-limited claims.
-  params: { bases: 0.3, mines: 0.3 }
+  params: { bases: 0.3, mines: 0.3, motif: claims }

@@ -42,4 +42,4 @@ inventions: [cascade-collector]
 scene:
   kind: mercury
   focus: Mercury's dayside, its first mines and mass drivers powered by fields of mirrors in the glare.
-  params: { mined: 0.15, drivers: 6 }
+  params: { mined: 0.15, drivers: 6, motif: glare }

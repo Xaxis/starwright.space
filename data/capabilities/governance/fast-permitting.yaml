@@ -46,4 +46,4 @@ inventions: [permit-clock]
 scene:
   kind: network
   focus: Agencies as nodes around one project, their reviews running at the same time instead of one after another.
-  params: { shape: flat, nodes: 300, clusters: 12, links: 0.5, pulses: 0.8 }
+  params: { shape: flat, nodes: 300, clusters: 12, links: 0.5, pulses: 0.8, layout: hub, motif: clocks }

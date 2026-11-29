@@ -14,7 +14,12 @@
  *   late afternoon (the poles have peaks of near-constant sun; everywhere else the night lasts
  *   about 14.8 days), the Sun sinking as the terminator sweeps across. Each base folds its mirrors
  *   flat as its Sun goes down, and its buried heat store glows once it is dark, carrying the power
- *   through.
+ *   through;
+ * - motif: the story opens in a crater at the south pole instead, the Sun on its horizon and its
+ *   floor in shadow that never lifts (lib/space/pole.ts): rovers drawing ice (ice), a rover's dome
+ *   over the floor frosting its cold trap (harvester), masts on the sunlit rim signalling rovers
+ *   below (masts), a robotic vault in the floor (vault), or claims round the pole lit as they are
+ *   filed and fading when they lapse (claims).
  *
  * Units are lunar radii; the Earth sits at its true distance, 221 radii. The Moon is turned south
  * up, so the pole the story starts on is the top of the frame. Bases are drawn far larger than
@@ -29,6 +34,7 @@ import { Bag, growable, materials, shapes } from "../lib/space/craft.ts";
 import { makeDriver } from "../lib/space/driver.ts";
 import {
   addSunlight,
+  choice,
   farAway,
   flag,
   grow,
@@ -43,6 +49,7 @@ import {
   storyBeats,
 } from "../lib/space/kit.ts";
 import { makeDots, makeFlow } from "../lib/space/points.ts";
+import { makePole, POLE_MOTIFS, type PoleMotif } from "../lib/space/pole.ts";
 import { makeRibbons } from "../lib/space/ribbons.ts";
 import { makeWorld } from "../lib/space/rock.ts";
 import type { Kind } from "../types.ts";
@@ -93,6 +100,13 @@ const NIGHT_ORDER = [6, 7, 10, 9, 8, 0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 16, 1
 const nightSunLon = (p: number) => -56.5 - 15.2 * p - 54.8 * p * p;
 /** The Sun's latitude on the Moon stays within 1.5 degrees of the equator. */
 const NIGHT_SUN_LAT = -1.5;
+/** With a motif, the crater the story opens in: 50 km across (the size of Haworth or Shoemaker),
+ * its floor 6 km below the rim, a short way across the pole from the first base. */
+const CRATER: [number, number] = [140, -89.2];
+const CRATER_R = 0.0144;
+const CRATER_DEPTH = 0.24;
+/** With a motif, how high the Sun stands over the pole, degrees: about the most it ever does. */
+const POLE_SUN = 1.5;
 
 const moon: Kind = (ctx) => {
   const T = ctx.three;
@@ -103,6 +117,9 @@ const moon: Kind = (ctx) => {
   const driver = flag(ctx, "driver", false);
   const telescopes = flag(ctx, "telescopes", false);
   const night = flag(ctx, "night", false);
+  const motif: PoleMotif | "none" = night
+    ? "none"
+    : choice<PoleMotif | "none">(ctx, "motif", POLE_MOTIFS, "none");
   const accent = ctx.colour;
   const bag = new Bag();
   const baseList = night ? NIGHT_ORDER.map((i) => BASES[i] as [number, number]) : BASES;
@@ -115,9 +132,16 @@ const moon: Kind = (ctx) => {
   else group.rotation.x = Math.PI;
   scene.add(group);
   const toWorld = (v: THREE.Vector3) => v.clone().applyQuaternion(group.quaternion);
+  // With a motif the Sun keeps the same bearing but sits as low over the pole as it really does.
+  const poleSun = (POLE_SUN * Math.PI) / 180;
   const sunLocal = night
     ? ll(T, nightSunLon(0), NIGHT_SUN_LAT)
-    : new T.Vector3(-0.35, -0.12, -0.93).normalize();
+    : motif !== "none"
+      ? new T.Vector3(-0.35, 0, -0.93)
+          .normalize()
+          .multiplyScalar(Math.cos(poleSun))
+          .setY(-Math.sin(poleSun))
+      : new T.Vector3(-0.35, -0.12, -0.93).normalize();
   const sunWorld = toWorld(sunLocal);
   const sunPos = sunWorld.clone().multiplyScalar(1e5);
   const sky = makeBackdrop(ctx);
@@ -130,6 +154,8 @@ const moon: Kind = (ctx) => {
     hot: "#ff8a3a",
   });
   group.add(world.mesh);
+  const craterAt = ll(T, ...CRATER);
+  if (motif !== "none") world.crater(toWorld(craterAt), CRATER_R, CRATER_DEPTH);
   const earth = makeEarth(ctx, { sun: sunPos });
   scene.add(earth.group);
   const placeEarth = farAway(ctx, earth.group, toWorld(new T.Vector3(1, 0, 0)), 221, 3.67);
@@ -536,6 +562,22 @@ const moon: Kind = (ctx) => {
   const landersOut = hop(91, true);
   const landersIn = hop(92, false);
 
+  // --- The polar crater, with a motif --------------------------------------------------------------
+  const pole =
+    motif !== "none"
+      ? makePole(motif, {
+          ctx,
+          s,
+          m,
+          bag,
+          parent: group,
+          centre: craterAt,
+          radius: CRATER_R,
+          sun: sunLocal,
+          pole: new T.Vector3(0, -1, 0),
+        })
+      : undefined;
+
   // --- Camera: over the first outpost, out to the whole Moon -------------------------------------
   const azel = (v: THREE.Vector3): [number, number] => {
     const u = v.clone().normalize();
@@ -566,6 +608,43 @@ const moon: Kind = (ctx) => {
       { at: 0.34, d: 0.7, az: a1, el: b1, target: T0 },
       { at: 0.65, d: 2.6, az: a2, el: b2, target: [mid.x, mid.y, mid.z] },
       { at: 1, d: 4.3, az: a3, el: b3, target: [0, 0, 0] },
+    ];
+  } else if (pole) {
+    // From the Sun's side, low across the crater: the floor dark below, the far wall's crest lit
+    // and the masts or cables on it catching the light; then up and out, over the pole's claims or
+    // to the whole Moon.
+    const c = toWorld(craterAt);
+    const sw = toWorld(pole.sunward);
+    const dir = (k: number) =>
+      c
+        .clone()
+        .multiplyScalar(k)
+        .addScaledVector(sw, Math.sqrt(1 - k * k));
+    const [a0, b0] = azel(dir(0.6));
+    const [a1, b1] = azel(dir(0.75));
+    const [a2, b2] = azel(dir(0.82));
+    const C0: [number, number, number] = [c.x, c.y, c.z];
+    const claims = motif === "claims";
+    const south = toWorld(new T.Vector3(0, -1, 0));
+    const [a3, b3] = claims ? azel(dir(0.8)) : azel(toWorld(ll(T, 38, -32)));
+    const f0 = toWorld(pole.focus);
+    shots = [
+      { at: 0, d: pole.near, az: a0, el: b0, target: [f0.x, f0.y, f0.z] },
+      { at: 0.35, d: 0.13, az: a1, el: b1, target: C0 },
+      {
+        at: 0.7,
+        d: claims ? 0.42 : 1,
+        az: a2,
+        el: b2,
+        target: claims ? [south.x, south.y, south.z] : [c.x * 0.9, c.y * 0.9, c.z * 0.9],
+      },
+      {
+        at: 1,
+        d: claims ? 0.75 : 4.3,
+        az: a3,
+        el: b3,
+        target: claims ? [south.x * 0.9, south.y * 0.9, south.z * 0.9] : [0, 0, 0],
+      },
     ];
   } else {
     const [az0, el0] = azel(new T.Vector3(-0.92, 0.26, 0.2));
@@ -698,6 +777,7 @@ const moon: Kind = (ctx) => {
       for (let i = 0; i < 4; i++) relayLinks.set(i, relayPts[i] as THREE.Vector3[]);
       relayLinks.built.value = ramp(p, 0.45, 0.8);
       relayLinks.update(time);
+      pole?.update(time, p, px);
     },
     dispose() {
       sky.dispose();
@@ -707,6 +787,7 @@ const moon: Kind = (ctx) => {
         x.dispose();
       rig.dispose();
       relayLinks.dispose();
+      pole?.dispose();
       bag.dispose();
     },
   };

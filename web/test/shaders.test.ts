@@ -39,3 +39,33 @@ test("every shader pow() and sqrt() base cannot be negative", () => {
     `wrap each base in max(..., 0.0) or clamp(...); a square is x * x:\n${bad.join("\n")}`,
   );
 });
+
+// Words GLSL ES 3.00 keeps for itself (section 3.8 of the spec, and the ES 1.00 storage words three.js
+// redefines). A shader that names a variable or parameter with one fails to compile, and three.js
+// reports that only as a console error: the scene loses the material, and no unit test sees it.
+const RESERVED = new Set(
+  `attribute varying coherent volatile restrict readonly writeonly resource atomic_uint
+  noperspective patch sample subroutine common partition active asm class union enum typedef
+  template this goto inline noinline public static extern external interface long short double
+  half fixed unsigned superp input output filter sizeof cast namespace using in out inout uniform
+  buffer shared const flat smooth layout centroid invariant precision lowp mediump highp struct
+  discard switch case default`.split(/\s+/),
+);
+const TYPES = "(?:float|int|uint|bool|[biu]?vec[234]|mat[234](?:x[234])?)";
+
+test("no shader names a variable or parameter with a reserved word", () => {
+  const bad: string[] = [];
+  const decl = new RegExp(`\\b${TYPES}\\s+([A-Za-z_]\\w*)\\s*(?=[=;,)\\[])`, "g");
+  for (const file of sources(ROOT)) {
+    readFileSync(file, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        if (/^\s*(\*|\/\/|\/\*)/.test(line)) return;
+        for (const m of line.matchAll(decl)) {
+          const name = m[1] ?? "";
+          if (RESERVED.has(name)) bad.push(`${relative(ROOT, file)}:${i + 1} ${m[0].trim()}`);
+        }
+      });
+  }
+  assert.deepEqual(bad, [], `rename these:\n${bad.join("\n")}`);
+});

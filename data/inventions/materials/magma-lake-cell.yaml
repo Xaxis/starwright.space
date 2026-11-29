@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: mercury
   focus: One glowing lake in Mercury's crust under a ring of mirrors, oxygen rising and metal tapped beneath.
-  params: { mined: 0.05, drivers: 1 }
+  params: { mined: 0.05, drivers: 1, motif: lake }

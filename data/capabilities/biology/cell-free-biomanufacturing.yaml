@@ -39,4 +39,4 @@ inventions: [self-regenerating-cell-free-reactor]
 scene:
   kind: machine
   focus: A clear flow reactor where feedstock enters and finished protein streams out, no cells inside.
-  params: { shape: membrane, spin: 0.3 }
+  params: { shape: membrane, spin: 0.3, act: flow }

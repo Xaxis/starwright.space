@@ -42,4 +42,4 @@ inventions: [heritage-dividend]
 scene:
   kind: swarm
   focus: The swarm closed around the Sun, its output split into a share for every person and a share for everything else.
-  params: { built: 1 }
+  params: { built: 1, motif: dividend }

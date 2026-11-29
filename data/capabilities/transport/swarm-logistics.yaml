@@ -37,4 +37,4 @@ inventions: [homing-petals]
 scene:
   kind: swarm
   focus: The swarm's shell, with sails carrying failed collectors back to the forges near Mercury.
-  params: { built: 0.95, radiusAu: 0.6, mercury: true }
+  params: { built: 0.95, radiusAu: 0.6, mercury: true, motif: return }

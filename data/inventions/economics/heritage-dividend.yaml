@@ -86,4 +86,4 @@ risks: >-
 scene:
   kind: network
   focus: Royalties flowing from the Moon into one fund, then out to every person on Earth.
-  params: { shape: globe, nodes: 4000, clusters: 36, links: 0.25, pulses: 0.9 }
+  params: { shape: globe, nodes: 4000, clusters: 36, links: 0.25, pulses: 0.9, motif: money }

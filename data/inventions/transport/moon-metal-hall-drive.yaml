@@ -84,4 +84,4 @@ risks: >-
 scene:
   kind: machine
   focus: A Hall thruster's ring of plasma, fed from a spool of moon-metal wire.
-  params: { shape: engine, spin: 0.6 }
+  params: { shape: engine, spin: 0.6, act: spool }

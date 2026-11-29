@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: machine
   focus: A small telescope at the Sun's focus, the Sun masked and another star's light ringed around it.
-  params: { shape: telescope, spin: 0.05 }
+  params: { shape: telescope, spin: 0.05, act: focal }

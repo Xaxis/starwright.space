@@ -41,4 +41,4 @@ inventions: [rapid-vaccine-foundry]
 scene:
   kind: network
   focus: A global watch network lighting up at a new threat, a countermeasure designed and sent out.
-  params: { nodes: 1500, clusters: 24, links: 0.7, pulses: 0.9, shape: globe }
+  params: { nodes: 1500, clusters: 24, links: 0.7, pulses: 0.9, shape: globe, motif: alert }

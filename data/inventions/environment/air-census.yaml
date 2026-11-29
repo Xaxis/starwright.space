@@ -93,4 +93,4 @@ risks: >-
 scene:
   kind: network
   focus: Air-quality stations across the continents as points of light, each pulsing as its week's list of species comes in.
-  params: { shape: globe, nodes: 4000, clusters: 30, links: 0.3, pulses: 0.6 }
+  params: { shape: globe, nodes: 4000, clusters: 30, links: 0.3, pulses: 0.6, motif: sensing }

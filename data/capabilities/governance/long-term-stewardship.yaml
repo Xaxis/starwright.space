@@ -44,4 +44,4 @@ inventions: [future-seat]
 scene:
   kind: network
   focus: Today's decision-makers in one circle, linked to a second circle of seats that speak for people not yet born.
-  params: { shape: flat, nodes: 400, clusters: 8, links: 0.4, pulses: 0.3 }
+  params: { shape: flat, nodes: 400, clusters: 8, links: 0.4, pulses: 0.3, layout: rings }

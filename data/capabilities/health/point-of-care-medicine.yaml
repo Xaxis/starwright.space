@@ -39,4 +39,4 @@ inventions: [pocket-diagnostic-lab]
 scene:
   kind: network
   focus: Handheld clinics in remote places linked to specialists, diagnoses flowing both ways.
-  params: { nodes: 3000, clusters: 30, links: 0.9, pulses: 0.7, shape: globe }
+  params: { nodes: 3000, clusters: 30, links: 0.9, pulses: 0.7, shape: globe, motif: care }

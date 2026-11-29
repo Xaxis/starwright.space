@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: machine
   focus: A great thin sail hanging sunward of Earth, tilted to the Sun, holding its station against the pull.
-  params: { shape: sail, spin: 0.1 }
+  params: { shape: sail, spin: 0.1, act: sentinel }

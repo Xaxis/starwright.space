@@ -46,4 +46,4 @@ inventions: [barn-breather]
 scene:
   kind: field
   focus: Dairy barns and feedlots across a plain, their vents clearing as the methane is caught.
-  params: { unit: farm, count: 400, terrain: plain }
+  params: { unit: farm, count: 400, terrain: plain, retrofit: true }

@@ -47,4 +47,4 @@ inventions: [doubling-bond]
 scene:
   kind: ladder
   focus: The rungs from today to the seed factory and beyond, with a thread of capital running up them.
-  params: { at: 2 }
+  params: { at: 2, thread: true }

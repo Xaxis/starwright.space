@@ -95,4 +95,4 @@ risks: >-
 scene:
   kind: machine
   focus: A ridge vent on a barn roof, its ceramic bed glowing faintly as clean air flows out.
-  params: { shape: membrane, spin: 0.2 }
+  params: { shape: membrane, spin: 0.2, act: vent }

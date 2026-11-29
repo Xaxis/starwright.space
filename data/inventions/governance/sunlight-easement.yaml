@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: swarm
   focus: Collectors filling the sky around the Sun, parting to leave an open cone of light to each world.
-  params: { built: 0.8 }
+  params: { built: 0.8, motif: cones }

@@ -174,13 +174,14 @@ export default function coil(kit: Kit): Model {
     },
     update(time, _dt, run, p) {
       const power = kit.fade * (0.3 + 0.7 * run);
-      // The line was already running when the story opens: its head is most of the way here.
+      // The line was already running when the story opens; it shows as the coil comes together,
+      // so what is in flight depends on progress, while the clock only moves the pellets along.
       const c = clock(time, 0.1 * kit.speed * run) + 3 * Math.max(0, (p - 0.2) / 0.8) + 0.55;
+      const lineOn = ramp(p, 0.06, 0.18);
       let heat = 0;
       let fire = 0;
       for (let j = 0; j < J; j++) {
         const f = mod(c + j / J, 1);
-        const launched = c - f >= 0;
         let x: number;
         let s: number;
         if (f < CATCH) {
@@ -192,12 +193,11 @@ export default function coil(kit: Kit): Model {
           x = 1.55 * k;
           s = 1 - ramp(f, 0.95, 1);
         }
-        if (!launched) s = 0;
-        const flare = launched
-          ? ramp(f, CATCH - 0.005, CATCH + 0.012) * (1 - ramp(f, CATCH + 0.012, 0.99))
-          : 0;
+        s *= lineOn;
+        const flare =
+          lineOn * ramp(f, CATCH - 0.005, CATCH + 0.012) * (1 - ramp(f, CATCH + 0.012, 0.99));
         heat = Math.max(heat, flare);
-        fire = Math.max(fire, launched ? 1 - ramp(f, 0, 0.03) : 0);
+        fire = Math.max(fire, lineOn * (1 - ramp(f, 0, 0.03)));
         sc.setScalar(Math.max(1e-4, s));
         pellets.setMatrixAt(j, mm.compose(v.set(x, 0, 0), q, sc));
         const g = glints[j] as (typeof glints)[number];

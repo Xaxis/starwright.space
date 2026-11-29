@@ -76,4 +76,4 @@ risks: >-
 scene:
   kind: network
   focus: A machine's recipe as a branching graph, from elements at the roots to finished parts at the tips.
-  params: { nodes: 600, clusters: 12, links: 0.6, pulses: 0.5, shape: flat }
+  params: { nodes: 600, clusters: 12, links: 0.6, pulses: 0.5, shape: flat, layout: tree }

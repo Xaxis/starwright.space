@@ -41,4 +41,4 @@ inventions: [cascade-collector]
 scene:
   kind: swarm
   focus: The closed swarm, each collector glowing deep red as it wrings more work from the same light.
-  params: { built: 1, radiusAu: 0.6 }
+  params: { built: 1, radiusAu: 0.6, motif: limit }

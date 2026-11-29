@@ -97,4 +97,4 @@ risks: >-
 scene:
   kind: machine
   focus: A batch membrane vessel feeding a settling tank of white magnesium hydroxide, and pans of drying salt beyond.
-  params: { shape: membrane, spin: 0.5 }
+  params: { shape: membrane, spin: 0.5, act: brine }

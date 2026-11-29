@@ -48,4 +48,4 @@ inventions: [evening-pot]
 scene:
   kind: globe
   focus: Africa at night, its villages lighting up one by one as panels and mini-grids reach them.
-  params: { lights: 1, solar: 0.3, look: cities }
+  params: { lights: 1, solar: 0.3, look: villages }

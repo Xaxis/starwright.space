@@ -12,8 +12,9 @@ import type { Kit, Setting } from "./kit.ts";
 export interface Stage {
   /** The direction the key light comes from. */
   sun: THREE.Vector3;
-  /** far: 0 for the close shots, 1 once the camera has pulled back over the fleet. */
-  update(camera: THREE.PerspectiveCamera, distance: number, far: number): void;
+  /** far: 0 for the close shots, 1 once the camera has pulled back over the fleet. light: the
+   * share of their usual strength the stage's lights stand at (night falls in some stories). */
+  update(camera: THREE.PerspectiveCamera, distance: number, far: number, light?: number): void;
   dispose(): void;
 }
 
@@ -50,7 +51,13 @@ void main() {
   ${FRAG_TAIL}
 }`;
 
-export function makeStage(kit: Kit, setting: Setting, size: number, az: number): Stage {
+export function makeStage(
+  kit: Kit,
+  setting: Setting,
+  size: number,
+  az: number,
+  ownSun = false,
+): Stage {
   const { T, ctx } = kit;
   const { scene, renderer } = ctx;
   const own: { dispose(): void }[] = [];
@@ -79,9 +86,14 @@ export function makeStage(kit: Kit, setting: Setting, size: number, az: number):
   const rim = new T.DirectionalLight("#8fb2ff", setting === "space" ? 0.4 : 1.0);
   rim.position.copy(dir(az + Math.PI - 0.5, 0.35)).multiplyScalar(size * 10);
   scene.add(key, rim);
+  const lights: [THREE.Light, number][] = [
+    [key, key.intensity],
+    [rim, rim.intensity],
+  ];
   if (setting !== "space") {
     const hemi = new T.HemisphereLight("#6f82ad", "#191510", setting === "floor" ? 0.35 : 0.4);
     scene.add(hemi);
+    lights.push([hemi, hemi.intensity]);
   }
 
   let dome: THREE.Mesh | undefined;
@@ -93,8 +105,11 @@ export function makeStage(kit: Kit, setting: Setting, size: number, az: number):
     sky = makeSky(ctx, 1);
     own.push(sky);
     scene.add(sky.mesh);
-    suns.push([kit.glow(new T.Color("#ffd9a8").multiplyScalar(0.45), 1, scene), 0.05]);
-    suns.push([kit.glow(new T.Color("#ffffff").multiplyScalar(3), 1, scene), 0.012]);
+    // An act that draws its own Sun where the story needs it keeps the sky to one.
+    if (!ownSun) {
+      suns.push([kit.glow(new T.Color("#ffd9a8").multiplyScalar(0.45), 1, scene), 0.05]);
+      suns.push([kit.glow(new T.Color("#ffffff").multiplyScalar(3), 1, scene), 0.012]);
+    }
   } else {
     const horizon = new T.Color(setting === "floor" ? "#10131b" : "#1d2030").lerp(kit.accent, 0.06);
     const zenith = new T.Color(setting === "floor" ? "#040508" : "#04060d");
@@ -188,7 +203,9 @@ export function makeStage(kit: Kit, setting: Setting, size: number, az: number):
   const tmp = new T.Vector3();
   return {
     sun,
-    update(camera, distance, farness) {
+    update(camera, distance, farness, light = 1) {
+      // The rim and the sky light fall less than the key, so a night scene keeps its outlines.
+      for (const [l, base] of lights) l.intensity = base * (l === key ? light : 0.4 + 0.6 * light);
       const far = camera.far * 0.45;
       if (dome) {
         dome.position.copy(camera.position);

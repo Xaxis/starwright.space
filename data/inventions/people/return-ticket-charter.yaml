@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: habitat
   focus: A habitat's docking ring, a return ship always waiting at one berth.
-  params: { type: torus, spin: 0.6, green: 0.5 }
+  params: { type: torus, spin: 0.6, green: 0.5, motif: dock }

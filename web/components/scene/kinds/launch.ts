@@ -13,13 +13,16 @@
  *   pads, run off a solar farm at noon, and more beam sites near the equator join as it grows;
  * - target (rockets): interceptors climbing to an incoming body far out, its predicted track
  *   walked off the Earth a step with each hit, a transponder on it ranging each push home;
- * - land (rockets): each booster flies back after staging and lands on its pad.
+ * - land (rockets): each booster flies back after staging and lands on its pad;
+ * - payload (mass drivers): rock, glass flakes glinting on their way to the point between Earth
+ *   and Sun, or iron-jacketed slugs in file, one every few seconds.
  *
  * Units are the world's radius. Structures are drawn far larger than life so they read.
  */
 
 import { makeEarth, makeSun } from "../lib/bodies.ts";
 import { Bag, materials, shapes } from "../lib/space/craft.ts";
+import type { Payload } from "../lib/space/driver.ts";
 import {
   addSunlight,
   choice,
@@ -38,6 +41,7 @@ import type { Kind } from "../types.ts";
 
 const METHODS: readonly Method[] = ["rocket", "mass-driver", "tether", "elevator", "loop", "sail"];
 const WORLDS: readonly WorldName[] = ["earth", "moon", "mercury", "asteroid"];
+const PAYLOADS: readonly Payload[] = ["rock", "glass", "iron"];
 
 /** Where each method launches from, on each world: longitude, latitude. */
 function siteFor(method: Method, world: WorldName, beam: boolean): [number, number] {
@@ -65,6 +69,7 @@ const launch: Kind = (ctx) => {
   const beam = method === "rocket" && flag(ctx, "beam", false);
   const target = method === "rocket" && flag(ctx, "target", false);
   const land = method === "rocket" && flag(ctx, "land", false);
+  const payload = method === "mass-driver" ? choice(ctx, "payload", PAYLOADS, "rock") : "rock";
   const bag = new Bag();
   const [lon, lat] = siteFor(method, world, beam);
 
@@ -102,6 +107,8 @@ const launch: Kind = (ctx) => {
   const sky = makeBackdrop(ctx);
   addSunlight(ctx, sunDir, 3.4, 0.12);
 
+  // From the Moon the Earth stands over the near side's centre.
+  const homeDir = new T.Vector3(1, 0.05, 0).normalize();
   let earth: ReturnType<typeof makeEarth> | undefined;
   let rock: World | undefined;
   const extras: ((time: number) => void)[] = [];
@@ -134,7 +141,7 @@ const launch: Kind = (ctx) => {
     if (world === "moon") {
       const home = makeEarth(ctx, { sun: sunFar });
       scene.add(home.group);
-      const place = farAway(ctx, home.group, new T.Vector3(1, 0.05, 0), 221, 3.67);
+      const place = farAway(ctx, home.group, homeDir, 221, 3.67);
       // The Earth hangs in the Moon's sky, turning.
       extras.push((time) => {
         place();
@@ -162,6 +169,8 @@ const launch: Kind = (ctx) => {
     beam,
     target,
     land,
+    payload,
+    home: world === "moon" ? homeDir.clone() : undefined,
   };
   const rig = LAUNCHERS[method](env);
 

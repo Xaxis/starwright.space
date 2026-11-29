@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: network
   focus: Each world's clearing house as a bright node, net payments crossing between them once per window.
-  params: { shape: system, nodes: 800, clusters: 12, links: 0.4, pulses: 0.8 }
+  params: { shape: system, nodes: 800, clusters: 12, links: 0.4, pulses: 0.8, motif: money }

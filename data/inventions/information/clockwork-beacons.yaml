@@ -94,4 +94,4 @@ risks: >-
 scene:
   kind: network
   focus: Beacons ticking in step across the solar system while a ship fixes its place from four of them.
-  params: { shape: system, nodes: 30, clusters: 6, links: 0.5, pulses: 1 }
+  params: { shape: system, nodes: 30, clusters: 6, links: 0.5, pulses: 1, motif: ticks }

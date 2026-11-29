@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: lattice
   focus: Repetitive protein chains crystallising and aligning as a fibre is drawn from the broth.
-  params: { structure: protein, defects: 0.15 }
+  params: { structure: protein, defects: 0.15, act: spin }

@@ -216,8 +216,10 @@ export default function reader(kit: Kit): Model {
       const n = Math.round(close * SEG);
       ringGeo.setDrawRange(0, n * 6);
       tick.scale.setScalar(Math.max(1e-3, ramp(p, 0.5, 0.54)));
-      for (const [i, l] of lines.entries())
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i] as (typeof lines)[number];
         l.scale.x = Math.max(1e-3, ramp(p, 0.52 + i * 0.02, 0.56 + i * 0.02));
+      }
       hi.color.copy(kit.accent).multiplyScalar(1.25 * power);
       lo.color.copy(kit.accent).multiplyScalar(0.3 * power);
       white.color.setScalar(1.1 * power);

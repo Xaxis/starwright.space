@@ -40,4 +40,4 @@ inventions: [return-ticket-charter]
 scene:
   kind: habitat
   focus: A rotating habitat, its people living in neighbourhoods linked by the councils they run.
-  params: { type: torus, spin: 0.5, green: 0.6 }
+  params: { type: torus, spin: 0.5, green: 0.6, motif: councils }

@@ -11,7 +11,11 @@ const share = z.union([z.number().min(0).max(1), z.string().regex(/^\{[a-z0-9-]+
 const count = (max: number) => z.number().int().min(1).max(max);
 
 export const SCENE_PARAMS = {
-  ladder: z.strictObject({ at: z.number().int().min(0).max(7).optional() }),
+  ladder: z.strictObject({
+    at: z.number().int().min(0).max(7).optional(),
+    /** A gold thread of capital climbing through the rungs. */
+    thread: z.boolean().optional(),
+  }),
   globe: z.strictObject({
     solar: share.optional(),
     grid: share.optional(),
@@ -29,8 +33,17 @@ export const SCENE_PARAMS = {
     ships: share.optional(),
     /** Each city's waste heat as a glow, deep red to white, with flux towers; the share measured. */
     heat: share.optional(),
-    /** What the camera looks at first. */
-    look: z.enum(["deserts", "oceans", "cities", "poles", "forests", "farms", "coasts"]).optional(),
+    /** A faint bright veil high over the day side, sunlight glancing off it; 1 is the most drawn. */
+    veil: share.optional(),
+    /** Marked sites and what links them: archive (a vault in the Arctic ice, copies spreading to
+     * sites round the world and one beamed toward the Moon) or dawn (three desert data centres,
+     * each lighting as dawn reaches it while the Earth turns once under a camera held to the Sun). */
+    sites: z.enum(["archive", "dawn"]).optional(),
+    /** What the camera looks at first; villages is central Africa at night, where most of the new
+     * lights arrive. */
+    look: z
+      .enum(["deserts", "oceans", "cities", "poles", "forests", "farms", "coasts", "villages"])
+      .optional(),
   }),
   orbit: z.strictObject({
     stations: share.optional(),
@@ -42,6 +55,12 @@ export const SCENE_PARAMS = {
     /** How crowded low orbit starts with dead satellites, stages and fragments; the story clears
      * it, the pieces dragged down to burn up. */
     debris: share.optional(),
+    /** What the story opens close on, in place of the first unit, before it pulls back: robots
+     * joining a lattice strut by strut (assembly), a film line unrolling bright ribbons that are
+     * cut and folded into collectors (film), a machine shop turning lunar metal and glass into
+     * bearings and mirrors (shop), or a free-flying factory sending its products home in capsules
+     * that glow as they re-enter (factory). */
+    motif: z.enum(["assembly", "film", "shop", "factory"]).optional(),
   }),
   moon: z.strictObject({
     bases: share.optional(),
@@ -52,6 +71,13 @@ export const SCENE_PARAMS = {
     /** Ride a near-side base into the lunar night: the terminator sweeps across, its mirrors fold
      * and its heat stores glow. */
     night: z.boolean().optional(),
+    /** A crater at the south pole the story opens in, the Sun on its horizon and its floor in
+     * permanent shadow: rovers drawing ice from the floor (ice), one rover's dome sealed over the
+     * floor, frost building on its cold trap and a cable up to the sunlit rim (harvester), slim
+     * masts on the rim catching the Sun and signalling rovers below (masts), a small robotic vault
+     * in the floor (vault), or claims on the ridges and in the craters, lighting as they are filed
+     * and fading when they lapse (claims). */
+    motif: z.enum(["ice", "harvester", "masts", "vault", "claims"]).optional(),
   }),
   swarm: z.strictObject({
     built: share.optional(),
@@ -65,21 +91,39 @@ export const SCENE_PARAMS = {
     lane: z.boolean().optional(),
     /** Concentric layers, each collector on its own track, trimming its orbit with light. */
     shells: count(6).optional(),
+    /** The story's subject: a clear cone of sunlight to Earth, cones to Venus, Earth and Mars, the
+     * swarm's output shared out as power, failed collectors sailed home to Mercury's forges, or
+     * petals unfolding as they leave Mercury and spiral out to their places, or the closed shell at
+     * the limit, every collector glowing deep red. */
+    motif: z.enum(["cone", "cones", "dividend", "return", "petals", "limit"]).optional(),
   }),
-  mercury: z.strictObject({ mined: share.optional(), drivers: count(12).optional() }),
+  mercury: z.strictObject({
+    mined: share.optional(),
+    drivers: count(12).optional(),
+    /** The story's subject: the crawler line at the dawn terminator, one magma lake cell close up,
+     * the drivers' freight followed out from Mercury, or mirror fields in the glare, the Sun on a
+     * level horizon beyond them. */
+    motif: z.enum(["crawlers", "lake", "freight", "glare"]).optional(),
+  }),
   replicator: z.strictObject({
     unit: z.enum(["cube", "arm", "cell", "fab"]).optional(),
     generations: count(12).optional(),
     /** The share of its own parts each copy makes; the rest arrives from outside. */
     closure: share.optional(),
+    /** Fab only: where the seed lands, the Moon (default) or a desert on Earth. */
+    world: z.enum(["moon", "desert"]).optional(),
+    /** key: each new copy stands dark until its key arrives from the register; term: each branch lit only while its licence is valid, renewed in turn; coupon: each lit copy sends its share of output home; container (cube only): each copy is a shipping container on a rural site, the first opening into its workshop, its sides folding down into decks, the next taking shape beside it. */
+    motif: z.enum(["key", "term", "coupon", "container"]).optional(),
   }),
   reactor: z.strictObject({
     type: z.enum(["tokamak", "stellarator", "laser", "fission", "geothermal", "thermal"]),
     glow: share.optional(),
     /** Where the plant and its fleet stand: Earth's land (default), or Moon regolith under a black sky with the Earth low on the horizon. */
     world: z.enum(["earth", "moon"]).optional(),
-    /** Thermal only: a salt bath with electrodes (default), a crucible under a mirror field and a vapour dome, or a kiln of fused rock buried under soil and heated by a mirror. */
-    vessel: z.enum(["bath", "crucible", "kiln"]).optional(),
+    /** Thermal only: a salt bath with electrodes (default), a crucible under a mirror field and a vapour dome, a kiln of fused rock buried under soil and heated by a mirror, or a row of cathodes in one salt bath, each growing a different metal. */
+    vessel: z.enum(["bath", "crucible", "kiln", "cathodes"]).optional(),
+    /** Geothermal only: a well drilled to hot rock (default), or a branched probe in a magma margin wrapped in a growing shell of black glass. */
+    bore: z.enum(["well", "magma"]).optional(),
   }),
   lattice: z.strictObject({
     structure: z.enum([
@@ -95,6 +139,8 @@ export const SCENE_PARAMS = {
       "ice",
     ]),
     defects: share.optional(),
+    /** What happens beyond assembling: a protein chain folding into a shape the screen matches (fold), a folded protein closing round one ion while another passes it by (bind), a row of tips lifting hydrogen off a silicon surface in one pattern (etch), a superconductor's defects pinning magnetic flux lines (pin), protein chains crystallising and lining up as a fibre is drawn from a broth (spin), nanotubes growing from catalysts on a gas stream like kites and settling straight onto a moving tape (kite). */
+    act: z.enum(["fold", "bind", "etch", "pin", "spin", "kite"]).optional(),
   }),
   machine: z.strictObject({
     shape: z.enum([
@@ -137,6 +183,32 @@ export const SCENE_PARAMS = {
         "glass",
         "lathe",
         "coil",
+        "turbofan",
+        "hall",
+        "spool",
+        "swing",
+        "smelt",
+        "cooker",
+        "sequencer",
+        "pendulum",
+        "resonator",
+        "wake",
+        "lens",
+        "focal",
+        "bucket",
+        "flake",
+        "sentinel",
+        "tow",
+        "ballute",
+        "burrow",
+        "moisture",
+        "ceiling",
+        "film",
+        "vent",
+        "brine",
+        "flow",
+        "loom",
+        "teach",
       ])
       .optional(),
   }),
@@ -157,14 +229,32 @@ export const SCENE_PARAMS = {
     ]),
     count: count(20000).optional(),
     terrain: z.enum(["desert", "sea", "plain", "ice", "regolith", "city"]).optional(),
-    /** The sky under a dimmed Sun: a low grey deck, the Sun a pale smudge, flat dim light. */
-    sky: z.enum(["clear", "grey"]).optional(),
-    /** Plain only: grazed pasture with its herds recedes as the field spreads, the land behind it turning back to meadow. */
-    replaces: z.enum(["pasture"]).optional(),
+    /** grey: the sky under a dimmed Sun, a low deck, the Sun a pale smudge, flat dim light; night:
+     * a night sky, each finished copy floodlit with lit windows. */
+    sky: z.enum(["clear", "grey", "night"]).optional(),
+    /** What the field replaces as it spreads. pasture (plain only): grazed pasture with its herds
+     * recedes, the land behind turning back to meadow; furnace: blast furnaces and their smoke stand
+     * where the field will go, going cold and coming down. */
+    replaces: z.enum(["pasture", "furnace"]).optional(),
     /** Each finished copy sends its product down its row's pipe, a stream of food base running to the road. */
     pour: z.boolean().optional(),
-    /** A wind farm stands behind the field and grows with it; when gusts turn its blades faster the copies fill faster. */
-    beside: z.enum(["turbine"]).optional(),
+    /** What stands beside the field and grows with it. turbine: a wind farm, the copies filling
+     * faster when gusts turn its blades; panel: a solar field, the copies filling by day; pans: a
+     * chain of evaporation pans beside a desalination plant, the brine thickening pan to pan, each
+     * pan's mineral its own colour. */
+    beside: z.enum(["turbine", "panel", "pans"]).optional(),
+    /** Crushed basalt: dark strips under each panel row's drip edge, or rock spread over the fields around other units, laid as the field spreads. */
+    rock: z.boolean().optional(),
+    /** Crews at the build front, each worker with apprentices, more of them at work as the field grows. */
+    crews: z.boolean().optional(),
+    /** Every copy stands from the start, venting; the story fits each with capture and its plume clears. */
+    retrofit: z.boolean().optional(),
+    /** How the copies' lights run: each lit only while it runs a batch (batch); grow lights coming on
+     * tray by tray as each tray goes in (trays); sunlight piped down glowing light guides from a roof
+     * collector into every tray (piped). */
+    lights: z.enum(["batch", "trays", "piped"]).optional(),
+    /** The field grows in doublings, each a quick burst and then a pause, as the price ceiling steps down. */
+    pace: z.enum(["doublings"]).optional(),
   }),
   network: z.strictObject({
     nodes: count(5000).optional(),
@@ -172,12 +262,46 @@ export const SCENE_PARAMS = {
     links: share.optional(),
     pulses: share.optional(),
     shape: z.enum(["globe", "flat", "system"]).optional(),
+    /** What the network carries and how it lights: data (the default), money, freight, care
+     * between two kinds of node, an alert spreading from one place and answered, links upgraded
+     * one by one, locked nodes opening, beacons ticking in step, results that pass or fail,
+     * measurements from stations and satellites, or review clocks running down together.
+     * beam: one beam from orbit lighting every receiver under it at once (globe); relay: tanker
+     * bases on ocean islands, airliners on the routes between them, each met by a tanker that
+     * flies alongside for a stretch (globe). */
+    motif: z
+      .enum([
+        "data",
+        "money",
+        "freight",
+        "care",
+        "alert",
+        "upgrade",
+        "unlock",
+        "ticks",
+        "results",
+        "sensing",
+        "clocks",
+        "beam",
+        "relay",
+      ])
+      .optional(),
+    /** How the nodes are arranged: clusters (web, the default); flat only: one centre with the
+     * rest around it (hub), two linked rings of seats (rings), a branching graph (tree), a board
+     * (grid); orbits: objects on their own orbits round the Sun (system) or satellites round the
+     * Earth (globe); system only: a swarm of collectors near the Sun (swarm). A layout that does
+     * not fit the shape draws web. */
+    layout: z.enum(["web", "hub", "rings", "tree", "grid", "orbits", "swarm"]).optional(),
   }),
   cell: z.strictObject({
     type: z.enum(["microbe", "plant", "animal", "algae", "neuron"]),
     organelles: share.optional(),
     divide: z.boolean().optional(),
     glow: share.optional(),
+    /** What the cell is shown doing: an aged cell restored (restore) or stepped back in pulses (reprogram), particle strikes and their DNA breaks repaired (repair), microbes leaching metal from a rock grain (leach), a synthetic chromosome assembling in an empty cell (assemble), carboxysome shells forming in a chloroplast (shells), muscle cells lining up and fusing into long fibres with many nuclei while fat cells fill with droplets (fuse), cells growing in rows along fine hollow fibres that carry their food (fibres). */
+    act: z
+      .enum(["restore", "reprogram", "repair", "leach", "assemble", "shells", "fuse", "fibres"])
+      .optional(),
   }),
   habitat: z.strictObject({
     type: z.enum(["cylinder", "torus", "dome", "sphere", "ship"]),
@@ -189,6 +313,10 @@ export const SCENE_PARAMS = {
     /** The hull is cast as it is built: molten slag glowing at the front, the form spinning at its
      * working rate from the first pour. */
     slag: z.boolean().optional(),
+    /** What the story shows beyond the build: torus only, the hub's docking ring with a return
+     * ship always waiting at one berth (dock) or its neighbourhoods linked to the councils they
+     * run (councils); cylinder only, cast-rock shielding stopping cosmic rays (shield). */
+    motif: z.enum(["dock", "councils", "shield"]).optional(),
   }),
   launch: z.strictObject({
     method: z.enum(["rocket", "mass-driver", "tether", "elevator", "loop", "sail"]),
@@ -200,12 +328,24 @@ export const SCENE_PARAMS = {
     target: z.boolean().optional(),
     /** Rockets only: each booster flies back after staging and lands on its pad. */
     land: z.boolean().optional(),
+    /** Mass driver only: what it throws: slugs of rock (rock, the default), glass flakes that
+     * glint as they stream sunward toward the point between Earth and Sun (glass), or
+     * iron-jacketed slugs, one every few seconds (iron). */
+    payload: z.enum(["rock", "glass", "iron"]).optional(),
   }),
   compute: z.strictObject({
     kind: z.enum(["datacentre", "wafer", "swarm", "quantum", "optical"]),
     racks: count(5000).optional(),
     radiators: share.optional(),
     orbit: z.boolean().optional(),
+    /** Datacentre only: every hall's output passes a checkpoint before it leaves for the world. */
+    checkpoint: z.boolean().optional(),
+    /** What the scene acts out beyond its kind. Optical: two fans of laser stripes crossing on a
+     * detector array, the wells filling before each readout (fans). Quantum: a few glass fibres carry
+     * the control pulses down where coax bundles ran (fibre). Wafer: one wafer carried through a
+     * chain of sealed chambers, each beam writing as it passes (chain), or transistors drawn layer by
+     * layer on a square sheet of glass (glass). */
+    act: z.enum(["fans", "fibre", "chain", "glass"]).optional(),
   }),
 } satisfies Record<SceneKind, z.ZodType>;
 

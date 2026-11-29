@@ -122,11 +122,14 @@ void main() {
   float split = uSplit;
   float phase = 0.0;
   float on = 1.0;
+  // A colony cell's own membrane can be taken away (a myotube's membrane holds it now).
+  float keep = 1.0;
   #ifdef USE_INSTANCING
   // A colony: each cell appears as the colony grows past its birth, some caught mid-division.
   phase = aCell.y;
   split = aCell.z;
   on = smoothstep(aCell.x, aCell.x + 0.04, uGrow);
+  keep = aCell.w;
   #endif
   vec3 n = normalize(position);
   vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
@@ -145,7 +148,7 @@ void main() {
   vec4 w = m * vec4(p, 1.0);
   vW = w.xyz;
   vN = normalize(mat3(m) * N);
-  vOn = on;
+  vOn = on * keep;
   gl_Position = projectionMatrix * viewMatrix * w;
   ${VERT_TAIL}
 }`;

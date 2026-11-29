@@ -94,4 +94,4 @@ risks: >-
 scene:
   kind: network
   focus: Old controllers across a grid, each gaining a small glowing sleeve, the links between them changing colour as one signed command passes through.
-  params: { shape: flat, nodes: 800, clusters: 16, links: 0.6, pulses: 0.6 }
+  params: { shape: flat, nodes: 800, clusters: 16, links: 0.6, pulses: 0.6, layout: grid, motif: upgrade }

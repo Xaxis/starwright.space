@@ -45,4 +45,4 @@ inventions: [variant-to-therapy-pipeline]
 scene:
   kind: machine
   focus: A sequencer reading a genome and flagging the variants that matter for care.
-  params: { shape: chip, spin: 0.2 }
+  params: { shape: chip, spin: 0.2, act: sequencer }

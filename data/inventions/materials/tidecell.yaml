@@ -78,4 +78,4 @@ risks: >-
 scene:
   kind: machine
   focus: One smelting cell, its walls glowing by day and dimming at night as its gas gaps open and close.
-  params: { shape: electrolyser, spin: 0.2 }
+  params: { shape: electrolyser, spin: 0.2, act: smelt }

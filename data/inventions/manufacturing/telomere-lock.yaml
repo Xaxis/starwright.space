@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: replicator
   focus: A factory waiting for its licence before the copy beside it wakes.
-  params: { unit: cube, generations: 6, closure: 0.9 }
+  params: { unit: cube, generations: 6, closure: 0.9, motif: key }

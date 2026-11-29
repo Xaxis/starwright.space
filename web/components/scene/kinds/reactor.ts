@@ -8,7 +8,9 @@
  * On the Moon (world moon) the site is grey regolith under a black sky with the Earth low over the
  * horizon, and a thermal plant takes its heat from the Sun: a crucible fed by a field of mirrors,
  * or a kiln of fused rock under a blanket of soil that a mirror charges by day and that glows on
- * through the night.
+ * through the night. A salt bath can be split into a row of compartments, each cathode growing its
+ * own metal (vessel cathodes); a geothermal well can be a branched probe in a magma body, a shell of
+ * black glass growing round it (bore magma).
  *
  * Units: the machine is about 2 across at the origin; the fleet spreads over some 3,500.
  * Progress: ignition by 0.3, the plant to 0.6, the fleet to 1. Glow scales how bright it burns.
@@ -25,7 +27,7 @@ import {
   storyBeats,
 } from "../lib/matter/common.ts";
 import { makeSite } from "../lib/matter/plant.ts";
-import { makeMachine, type ReactorType, type Vessel } from "../lib/matter/reactors.ts";
+import { type Bore, makeMachine, type ReactorType, type Vessel } from "../lib/matter/reactors.ts";
 import { makeGroundSky, makeSkyEarth, SKIES } from "../lib/systems/sky.ts";
 import type { Kind } from "../types.ts";
 
@@ -37,7 +39,7 @@ const TYPES: ReactorType[] = [
   "geothermal",
   "thermal",
 ];
-const VESSELS: Vessel[] = ["bath", "crucible", "kiln"];
+const VESSELS: Vessel[] = ["bath", "crucible", "kiln", "cathodes"];
 /** Toward the key light every matter material is lit from (LIGHT in common.ts): the Sun here. */
 const SUN: [number, number, number] = [-0.45, 0.8, 0.55];
 const SUN_LEN = Math.hypot(...SUN);
@@ -54,6 +56,7 @@ const reactor: Kind = (ctx) => {
   const vessel = (
     type === "thermal" && VESSELS.includes(ctx.params.vessel as Vessel) ? ctx.params.vessel : "bath"
   ) as Vessel;
+  const bore: Bore = type === "geothermal" && ctx.params.bore === "magma" ? "magma" : "well";
   const sun = SUN.map((x) => x / SUN_LEN) as [number, number, number];
   // A kiln's site goes from day into the lunar night; everything else stays as it starts.
   const day = { value: 1 };
@@ -74,7 +77,7 @@ const reactor: Kind = (ctx) => {
   // The Earth low over the horizon, where the camera looks through the story.
   const earth = sky ? makeSkyEarth(ctx, sky, 4.75, 0.05) : undefined;
   if (earth) scene.add(earth.group);
-  const machine = makeMachine(ctx, bin, type, glow, { vessel, sun, day });
+  const machine = makeMachine(ctx, bin, type, glow, { vessel, bore, sun, day });
   scene.add(machine.group);
   const geo = type === "geothermal";
   const site = makeSite(ctx, bin, {
@@ -144,7 +147,7 @@ const reactor: Kind = (ctx) => {
       earth?.update(time, camera);
       // Night falls on the kiln once it is charged (the mirror stops with the Sun); earthshine
       // keeps a quarter of the light.
-      day.value = vessel === "kiln" ? 1 - 0.75 * ramp(p, 0.26, 0.36) : 1;
+      day.value = vessel === "kiln" ? 1 - 0.75 * ramp(p, 0.24, 0.4) : 1;
       const heat = geo ? ramp(p, 0.14, 0.32) : ramp(p, 0.03, 0.28);
       machine.update(time, heat, p, pixels);
       (pool.material as InstanceType<typeof T.MeshBasicMaterial>).opacity = heat * glow * poolK;

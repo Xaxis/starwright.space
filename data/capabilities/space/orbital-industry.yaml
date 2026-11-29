@@ -37,4 +37,4 @@ inventions: [wake-shield-fab]
 scene:
   kind: orbit
   focus: Free-flying factories in low orbit, and the capsules that carry their products home.
-  params: { stations: 0.7, radiators: 0.4, collectors: 0.2 }
+  params: { stations: 0.7, radiators: 0.4, collectors: 0.2, motif: factory }

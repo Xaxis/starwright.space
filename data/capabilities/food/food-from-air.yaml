@@ -41,4 +41,4 @@ inventions: [electro-protein-plant]
 scene:
   kind: field
   focus: A compact windowless plant of gas-fermentation tanks turning air and power into protein.
-  params: { unit: tank, count: 200, terrain: desert }
+  params: { unit: tank, count: 200, terrain: desert, beside: panel, pour: true }

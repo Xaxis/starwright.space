@@ -4,7 +4,10 @@
  * their silver fingers and busbars, and the glass over them, which catches a glint as the table
  * turns through the Sun's reflection. The fleet is a solar farm, row after row to the horizon.
  */
+import ceiling from "./ceiling.ts";
+import film from "./film.ts";
 import { type Kit, type Model, ramp } from "./kit.ts";
+import moisture from "./moisture.ts";
 import sorbent from "./sorbent.ts";
 
 const H = 1.75;
@@ -14,6 +17,12 @@ const ML = 2.2;
 export default function panel(kit: Kit): Model {
   // A sorbent water harvester shares the solar table's place in the data, not its modules.
   if (kit.act === "sorbent") return sorbent(kit);
+  // So does a clean-air ceiling tile, with the room it cleans.
+  if (kit.act === "ceiling") return ceiling(kit);
+  // A single-stage sorbent panel, open to the night air and closed to the morning Sun.
+  if (kit.act === "moisture") return moisture(kit);
+  // One square of collector film near the Sun, beside its witness coupons.
+  if (kit.act === "film") return film(kit);
   const { T, m } = kit;
   const root = new T.Group();
 
@@ -99,9 +108,11 @@ export default function panel(kit: Kit): Model {
       [-Math.PI / 2, 0, 0],
     );
     pane.userData.noGhost = true;
-    kit.part(tray, [0, 0.7, 0], [0, 0, 0.3], 1 + k * 0.5);
-    kit.part(sheet, [0, 1.05, 0], [0, 0, -0.3], 1.2 + k * 0.5);
-    kit.part(pane, [0, 1.5, 0], [0.2, 0, 0], 1.4 + k * 0.5);
+    // Short flights: a module is most of the frame, and a long one sweeping in at a part's fast
+    // start would change the whole picture in one step.
+    kit.part(tray, [0, 0.4, 0], [0, 0, 0.2], 1 + k * 0.5);
+    kit.part(sheet, [0, 0.6, 0], [0, 0, -0.2], 1.2 + k * 0.5);
+    kit.part(pane, [0, 0.8, 0], [0.12, 0, 0], 1.4 + k * 0.5);
   }
 
   // The glint: a star where the table's face bisects the Sun and the eye.

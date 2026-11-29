@@ -88,4 +88,4 @@ risks: >-
 scene:
   kind: moon
   focus: A rover's dome sealed over shadowed ground, frost building on its cold trap while a cable runs up to the sunlit rim.
-  params: { mines: 0.5, bases: 0.2 }
+  params: { mines: 0.5, bases: 0.2, motif: harvester }

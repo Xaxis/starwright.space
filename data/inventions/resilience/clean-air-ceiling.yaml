@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: machine
   focus: A ceiling tile glowing faintly violet as the air below it clears.
-  params: { shape: panel, spin: 0 }
+  params: { shape: panel, spin: 0, act: ceiling }

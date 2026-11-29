@@ -46,4 +46,4 @@ inventions: [acoustic-clock-logic]
 scene:
   kind: machine
   focus: A chip whose gates glow as charge flows in and back out again, the clock rocking like a pendulum.
-  params: { shape: chip, spin: 0.3 }
+  params: { shape: chip, spin: 0.3, act: pendulum }

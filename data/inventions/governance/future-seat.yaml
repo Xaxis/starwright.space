@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: network
   focus: A council deciding, with a second ring of seats beside it, each seat speaking for someone in 2100.
-  params: { shape: flat, nodes: 500, clusters: 6, links: 0.35, pulses: 0.4 }
+  params: { shape: flat, nodes: 500, clusters: 6, links: 0.35, pulses: 0.4, layout: rings }

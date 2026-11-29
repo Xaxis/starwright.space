@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: machine
   focus: One swing pot glowing at full current in summer sunlight, then banked and quiet through the winter.
-  params: { shape: electrolyser, spin: 0.1 }
+  params: { shape: electrolyser, spin: 0.1, act: swing }

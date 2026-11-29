@@ -16,6 +16,7 @@ import {
   lin,
   type Points,
   ramp,
+  rng,
   solid,
   surface,
 } from "./common.ts";
@@ -822,10 +823,11 @@ function fission(ctx: KindContext, bin: Bin, glow: number): Machine {
 
 // --- Geothermal ------------------------------------------------------------------------------------------
 
-function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
+function geothermal(ctx: KindContext, bin: Bin, glow: number, mo: MachineOptions): Machine {
   const T = ctx.three;
   const g = new T.Group();
   const heat = { value: 0 };
+  const magma = mo.bore === "magma";
   const W = 6;
   const H = 4.2;
   const Dz = 3;
@@ -836,6 +838,7 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
     bin.add(new T.BoxGeometry(W, H, Dz, 1, 1, 1)),
     bin.add(
       new T.ShaderMaterial({
+        defines: magma ? { MAGMA: 1 } : {},
         vertexShader: `${VERT_HEAD}\nvarying vec3 vW; varying vec3 vN;\nvoid main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; ${VERT_TAIL} }`,
         fragmentShader: /* glsl */ `
           ${FRAG_HEAD}
@@ -867,11 +870,19 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
             float t = smoothstep(-2.2, -${H.toFixed(1)}, vW.y);
             float churn = vnoise(vec3(vW.x * 2.0, vW.y * 2.0 - uTime * 0.3, vW.z * 2.0 + uTime * 0.1));
             float temp = t * (0.3 + 0.4 * uGlow) * (0.75 + 0.5 * churn);
+            #ifdef MAGMA
+            // A magma body under a wavy margin: melt below it, rock just above it hot but solid.
+            float margin = -2.75 + 0.12 * (vnoise(vec3(vW.x * 1.3, 4.0, vW.z * 1.3)) - 0.5);
+            float melt = smoothstep(margin + 0.06, margin - 0.06, vW.y);
+            temp = mix(temp * 0.8, (0.62 + 0.3 * churn) * (0.55 + 0.45 * uGlow), melt);
+            #endif
             c += blackbody(temp) * temp * (0.5 + 0.7 * uGlow) * (N.y > 0.5 ? 0.0 : 1.0);
+            #ifndef MAGMA
             // Fractures opened between the wells, glowing where hot water runs through them.
             float fz = smoothstep(0.9, 0.2, abs(vW.y + 3.25)) * smoothstep(1.3, 0.8, abs(vW.x));
             float crack = smoothstep(0.08, 0.0, abs(vnoise(vec3(vW.x * 3.0, vW.y * 5.0, 2.0)) - 0.5)) * fz;
             c += vec3(1.0, 0.55, 0.2) * crack * uHeat * 1.4 * step(0.5, N.z);
+            #endif
             gl_FragColor = vec4(c, 1.0);
             ${FRAG_TAIL}
           }`,
@@ -881,9 +892,10 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
   );
   rock.position.y = -H / 2;
   g.add(rock);
-  // Two wells on the cut face: water goes down one, through the hot fractures and up the other.
-  const wellX = [-1.05, 1.05];
-  const bottom = -3.35;
+  // Two wells on the cut face: water goes down one, through the hot fractures and up the other. A
+  // magma probe is one well, its water going down the middle and back up round it.
+  const wellX = magma ? [0] : [-1.05, 1.05];
+  const bottom = magma ? -2.85 : -3.35;
   const wellMat = solid(ctx, bin, { colour: "#b8bec8", rim: "#ff9a50", gloss: 1 });
   const wells = wellX.map((x) => {
     const m = new T.Mesh(bin.add(new T.CylinderGeometry(0.035, 0.035, 1, 10)), wellMat);
@@ -898,7 +910,40 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
     g.add(b);
     return b;
   });
-  const flowU = { uFlow: { value: 0 } };
+  const flowU = { uFlow: { value: 0 }, uReach: { value: 0 } };
+  // The probe's branches, spread out into the melt from the foot of the well, and the shell of
+  // black glass that grows round each as the melt against it is chilled by the water inside.
+  const arms: [number, number, number][] = [
+    [-1.05, 0.62, 0],
+    [-0.4, 0.75, 0],
+    [0.4, 0.72, 0],
+    [1.05, 0.6, 0],
+  ].map(([a, l]) => [Math.sin(a as number), -Math.cos(a as number), l as number]);
+  const branches: { tube: THREE.Mesh; glass: THREE.Mesh; len: number }[] = [];
+  if (magma) {
+    const tubeGeo = bin.add(new T.CylinderGeometry(0.028, 0.028, 1, 10));
+    tubeGeo.translate(0, 0.5, 0);
+    const glassGeo = bin.add(new T.CylinderGeometry(1, 1, 1, 14));
+    glassGeo.translate(0, 0.5, 0);
+    const tubeMat = solid(ctx, bin, { colour: "#b8bec8", rim: "#ff9a50", gloss: 1 });
+    const glassMat = solid(ctx, bin, { colour: "#0b0b0f", rim: "#ff8a40", gloss: 1.5 });
+    const up = new T.Vector3(0, 1, 0);
+    for (const [dx, dy, len] of arms) {
+      const q = new T.Quaternion().setFromUnitVectors(up, new T.Vector3(dx, dy, 0));
+      const tube = new T.Mesh(tubeGeo, tubeMat);
+      const glass = new T.Mesh(glassGeo, glassMat);
+      for (const m of [tube, glass]) {
+        m.quaternion.copy(q);
+        m.position.set(0, bottom, face + 0.04);
+        m.visible = false;
+        g.add(m);
+      }
+      branches.push({ tube, glass, len });
+    }
+  }
+  const armsGlsl = arms.map(
+    ([x, y, l]) => `vec3(${(x * l).toFixed(3)}, ${(y * l).toFixed(3)}, 0.0)`,
+  );
   const fluid = glowPoints(ctx, bin, {
     count: 1600,
     seed: 59,
@@ -906,8 +951,23 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
     size: 0.05,
     maxPx: 6,
     uniforms: flowU,
-    decl: "uniform float uFlow;",
-    body: /* glsl */ `
+    decl: "uniform float uFlow; uniform float uReach;",
+    body: magma
+      ? /* glsl */ `
+      // Down the middle of the probe, out along one branch and back, up round the outside.
+      float s = fract(aSeed.x + uTime * 0.12);
+      vec3 b = vec3(0.0, ${bottom.toFixed(2)}, 0.0);
+      vec3 arm = (aSeed.y < 0.25 ? ${armsGlsl[0]} : aSeed.y < 0.5 ? ${armsGlsl[1]} : aSeed.y < 0.75 ? ${armsGlsl[2]} : ${armsGlsl[3]}) * uReach;
+      vec3 p;
+      if (s < 0.35) p = vec3(-0.012, mix(0.2, ${bottom.toFixed(2)}, s / 0.35), 0.0);
+      else if (s < 0.5) p = b + arm * ((s - 0.35) / 0.15);
+      else if (s < 0.65) p = b + arm * (1.0 - (s - 0.5) / 0.15);
+      else p = vec3(0.012, mix(${bottom.toFixed(2)}, 0.2, (s - 0.65) / 0.35), 0.0);
+      pos = p + vec3(0.0, 0.0, ${(face + 0.09).toFixed(2)});
+      col = mix(vec3(0.35, 0.75, 1.0), vec3(1.0, 0.6, 0.25), smoothstep(0.35, 0.65, s));
+      alpha = uFlow * (0.4 + 0.6 * aSeed2.y);
+      size = s > 0.65 ? 1.3 : 1.0;`
+      : /* glsl */ `
       float s = fract(aSeed.x + uTime * 0.12);
       vec3 p;
       if (s < 0.38) {
@@ -969,6 +1029,16 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
       const cutting = 1 - ramp(p, 0.13, 0.2);
       bitMat.on.value = 0.4 + cutting * (0.8 + 0.25 * Math.sin(time * 23) * Math.sin(time * 7.3));
       flowU.uFlow.value = ramp(p, 0.12, 0.24);
+      // The branches open out once the probe is in the melt, and the glass thickens round them.
+      const reach = ramp(p, 0.13, 0.22);
+      flowU.uReach.value = reach;
+      const shell = 0.04 + 0.075 * ramp(p, 0.16, 0.45);
+      for (const b of branches) {
+        b.tube.visible = reach > 0.001;
+        b.tube.scale.set(1, b.len * Math.max(0.001, reach), 1);
+        b.glass.visible = reach > 0.001;
+        b.glass.scale.set(shell, b.len * Math.max(0.001, reach) + shell * 0.5, shell);
+      }
       fluid.update(time, p, pixels);
       steam.update(time, p, pixels);
     },
@@ -978,12 +1048,16 @@ function geothermal(ctx: KindContext, bin: Bin, glow: number): Machine {
 // --- Thermal --------------------------------------------------------------------------------------------
 
 /** What holds the thermal type's heat: a salt bath with electrodes, a crucible fed by a mirror field
- * under a dome where its vapours condense, or a kiln of fused rock buried under soil and heated by a
- * single mirror. */
-export type Vessel = "bath" | "crucible" | "kiln";
+ * under a dome where its vapours condense, a kiln of fused rock buried under soil and heated by a
+ * single mirror, or a salt bath split into compartments, each with a cathode growing its own metal. */
+export type Vessel = "bath" | "crucible" | "kiln" | "cathodes";
+
+/** How a geothermal well reaches its heat: drilled to hot rock, or a branched probe in magma. */
+export type Bore = "well" | "magma";
 
 export interface MachineOptions {
   vessel: Vessel;
+  bore: Bore;
   /** Unit vector toward the Sun, for mirrors to aim by. */
   sun: [number, number, number];
   /** How much daylight falls on the site, 0 to 1, shared with the plant (a lunar night dims it). */
@@ -1123,6 +1197,7 @@ function thermal(ctx: KindContext, bin: Bin, glow: number, mo: MachineOptions): 
   // bath or a crucible; for a kiln, a shell of rock fused glassy and a thick blanket of soil.
   const y0 = -0.9;
   const y1 = 0.8;
+  const bath = vessel === "bath" || vessel === "cathodes";
   const layers: [number, number, string, number][] = kiln
     ? [
         [0.86, 1.5, "#8a8984", 0],
@@ -1279,7 +1354,114 @@ function thermal(ctx: KindContext, bin: Bin, glow: number, mo: MachineOptions): 
   const sunOn = { value: 0 };
   let field: ReturnType<typeof mirrors> | undefined;
   let spot: Points | undefined;
-  if (vessel !== "bath") {
+  // A staircase of potentials (the potential staircase): compartments in a row sharing one salt
+  // bath, their walls stopping short of the floor so the salt runs under them. Scrap goes in at one
+  // end in a basket that is the anode; each cathode down the row is held a step lower than the last
+  // and plates its own metal out of the salt, copper at the first and the least noble at the last.
+  // The steps are switched on in turn and the deposits thicken; the noble metals the salt does not
+  // take collect in the basket as a residue. The middle three colours are nickel, cobalt and tin, the
+  // record's experiment's list, not a claimed order.
+  const deposits: { mesh: THREE.Mesh; at: number }[] = [];
+  let residue: Points | undefined;
+  if (vessel === "cathodes") {
+    const rodMat = solid(ctx, bin, {
+      colour: "#5a5f68",
+      rim: "#ff8a40",
+      gloss: 0.6,
+      heat,
+      heatColour: "#ff7a2a",
+      day,
+    });
+    const top = y1 - 0.25;
+    const basketX = -0.54;
+    const xs = [-0.32, -0.14, 0.04, 0.22, 0.4];
+    const metals = ["#d0784a", "#c9c4b4", "#9aa4b8", "#e2e4e8", "#8c8e84"];
+    xs.forEach((x, k) => {
+      const rod = new T.Mesh(bin.add(new T.CylinderGeometry(0.022, 0.022, 1.2, 10)), rodMat);
+      rod.position.set(x, top + 0.2, 0);
+      g.add(rod);
+      // The deposit: a sleeve of metal on the rod's dipped end, growing outward.
+      const dep = new T.Mesh(
+        bin.add(new T.CylinderGeometry(1, 1, 0.42, 16)),
+        solid(ctx, bin, {
+          colour: metals[k] as string,
+          rim: "#ffffff",
+          gloss: 1.3,
+          heat,
+          heatColour: "#ff7a2a",
+          day,
+        }),
+      );
+      dep.position.set(x, top - 0.2, 0);
+      dep.visible = false;
+      g.add(dep);
+      deposits.push({ mesh: dep, at: 0.08 + 0.05 * k });
+    });
+    // Ceramic walls between the compartments, open underneath.
+    const wallMat = solid(ctx, bin, { colour: "#cfc6b4", rim: "#302820", gloss: 0.2, day });
+    for (const x of [-0.43, -0.23, -0.05, 0.13, 0.31]) {
+      const chord = 2 * Math.sqrt(0.72 * 0.72 - x * x) - 0.04;
+      const foot = y0 + 0.3;
+      const wall = new T.Mesh(bin.add(new T.BoxGeometry(0.02, top + 0.1 - foot, chord)), wallMat);
+      wall.position.set(x, (top + 0.1 + foot) / 2, 0);
+      g.add(wall);
+    }
+    // The anode basket of shredded boards.
+    const basket = new T.Mesh(
+      bin.add(new T.CylinderGeometry(0.085, 0.085, 0.75, 12, 1, true)),
+      solid(ctx, bin, {
+        colour: "#2b2d31",
+        rim: "#ff8a40",
+        gloss: 0.3,
+        heat,
+        heatColour: "#ff7a2a",
+        day,
+      }),
+    );
+    basket.position.set(basketX, top + 0.05, 0);
+    g.add(basket);
+    const rand = rng(79);
+    const bits = new Float32Array(90 * 3);
+    for (let i = 0; i < 90; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 0.07 * Math.sqrt(rand());
+      bits.set([basketX + Math.cos(a) * r, top - 0.3 + rand() * 0.06, Math.sin(a) * r], i * 3);
+    }
+    residue = glowPoints(ctx, bin, {
+      count: 0,
+      seed: 83,
+      colour: "#ffd36a",
+      size: 0.05,
+      maxPx: 6,
+      attributes: { aP: { array: bits, size: 3 } },
+      uniforms: { uHeat: heat },
+      decl: "attribute vec3 aP; uniform float uHeat;",
+      body: /* glsl */ `
+        pos = aP;
+        // Builds up as the less noble metals leave: gold and silver specks, some palladium grey.
+        alpha = smoothstep(0.08 + aSeed.x * 0.4, 0.13 + aSeed.x * 0.4, uProgress) * (0.5 + 0.5 * uHeat);
+        col = aSeed.y < 0.6 ? cColour : (aSeed.y < 0.85 ? vec3(0.95, 0.95, 0.98) : vec3(0.7, 0.72, 0.75));`,
+    });
+    g.add(residue.points);
+    // Where each cathode meets the melt, the current shows as a flicker.
+    arcs = glowPoints(ctx, bin, {
+      count: 0,
+      seed: 73,
+      colour: "#ffe0b0",
+      size: 0.2,
+      maxPx: 26,
+      attributes: { aTip: { array: new Float32Array(xs.flatMap((x) => [x, top, 0])), size: 3 } },
+      uniforms: { uHeat: heat, uGlow: { value: glow } },
+      decl: "attribute vec3 aTip; uniform float uHeat; uniform float uGlow;",
+      body: /* glsl */ `
+        pos = aTip;
+        float fl = 0.6 + 0.4 * sin(uTime * 29.0 + aSeed.x * 50.0) * sin(uTime * 11.0 + aSeed.y * 20.0);
+        alpha = uHeat * (0.4 + 0.6 * uGlow) * fl;
+        size = 0.6 + 0.6 * uHeat;`,
+    });
+    g.add(arcs.points);
+  }
+  if (!bath) {
     const target: [number, number, number] = [0, surfaceY, 0];
     const spots: { at: [number, number, number]; size: number }[] = [];
     const away = Math.atan2(-mo.sun[2], -mo.sun[0]);
@@ -1400,10 +1582,17 @@ function thermal(ctx: KindContext, bin: Bin, glow: number, mo: MachineOptions): 
       fume?.update(time, p, pixels);
       arcs?.update(time, p, pixels);
       // The mirrors work by day. A kiln's mirror stops at nightfall, and the core it filled glows on.
-      const sun = ramp(p, 0.02, 0.1) * (kiln ? 1 - ramp(p, 0.26, 0.36) : 1);
+      const sun = ramp(p, 0.02, 0.1) * (kiln ? 1 - ramp(p, 0.24, 0.4) : 1);
       sunOn.value = sun;
       if (field) field.on.value = sun;
       spot?.update(time, p, pixels);
+      residue?.update(time, p, pixels);
+      for (const d of deposits) {
+        const k = ramp(p, d.at, 0.5);
+        d.mesh.visible = k > 0.001;
+        const r = 0.025 + 0.05 * k;
+        d.mesh.scale.set(r, 1, r);
+      }
       deposit.value = ramp(p, 0.12, 0.55);
     },
   };

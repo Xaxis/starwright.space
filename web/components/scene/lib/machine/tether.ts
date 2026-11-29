@@ -9,10 +9,13 @@ import type * as THREE from "three";
 import { makeEarth } from "../bodies.ts";
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
 import { type Kit, type Layout, type Model, phase, ramp } from "./kit.ts";
+import tow from "./tow.ts";
 
 const RIB = 0.56;
 
 export default function tether(kit: Kit): Model {
+  // A Lorentz Shepherd shares the tether's place in the data, not its climber.
+  if (kit.act === "tow") return tow(kit);
   const { T, m, ctx } = kit;
   const root = new T.Group();
   const layout: Layout = {
@@ -206,7 +209,10 @@ export default function tether(kit: Kit): Model {
     update(time, _dt, run, p) {
       const t = climb(time, kit.speed * run) + 4 * ramp(p, 0.12, 1);
       weave.offset.y = -t * 0.35;
-      for (const [i, r] of rollers.entries()) r.rotation.x = (i % 2 ? 1 : -1) * t * 3;
+      for (let i = 0; i < rollers.length; i++) {
+        const r = rollers[i] as (typeof rollers)[number];
+        r.rotation.x = (i % 2 ? 1 : -1) * t * 3;
+      }
       beamU.uTime.value = t;
       beamU.uOn.value = run;
       sunPos.copy(kit.sun).multiplyScalar(ER * 1000);

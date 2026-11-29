@@ -373,8 +373,9 @@ export default function foundry(kit: Kit, act: "dna" | "vials"): Model {
         q.identity();
         for (let j = 0; j < J; j++) {
           const o = mod(cc - j + 2.5, J) - 2.5;
-          const k = Math.round(cc - o);
-          const vis = k < 0 ? 0 : ramp(o, -2.5, -1.9) * (1 - ramp(o, 2.9, 3.45));
+          // The line was running before the story opens; the cells come in as the bench wakes,
+          // so what stands on it depends on progress alone.
+          const vis = go * ramp(o, -2.5, -1.9) * (1 - ramp(o, 2.9, 3.45));
           const loaded = o >= 1 ? 1 : o < 0 ? 0 : ramp(u, 0.84, 0.9);
           const boot = o >= 1 ? 1 : o < 0 ? 0 : ramp(u, 0.86, 0.96);
           v.set(LOAD + o * PITCH, CELL_Y, 0);
@@ -552,8 +553,7 @@ export default function foundry(kit: Kit, act: "dna" | "vials"): Model {
         let level = 0;
         for (let j = 0; j < J; j++) {
           const o = mod(cc - j + 1.5, J) - 1.5;
-          const k = Math.round(cc - o);
-          const vis = k < 0 ? 0 : ramp(o, -1.5, -0.9) * (1 - ramp(o, 5.7, 6.4));
+          const vis = go * ramp(o, -1.5, -0.9) * (1 - ramp(o, 5.7, 6.4));
           const fill = o >= 1 ? 1 : o < 0 ? 0 : ramp(u, 0.1, 0.62);
           const pass = o >= 4 ? 1 : o < 3 ? 0 : ramp(u, 0.5, 0.58);
           if (o >= 0 && o < 1) level = fill;
@@ -599,8 +599,8 @@ export default function foundry(kit: Kit, act: "dna" | "vials"): Model {
         bar.scale.set(1, 1, Math.max(1e-3, ok));
         bar.position.z = -0.15 * (1 - ok);
 
-        // The rack fills with the passed candidates, three rows of four.
-        const out = Math.max(0, cc - 6);
+        // The rack fills with the passed candidates, three rows of four, as the story goes on.
+        const out = RACK * ramp(p, 0.5, 0.96);
         for (let r = 0; r < RACK; r++) {
           const s = Math.max(1e-4, Math.min(1, out - r));
           v.set(2.68 + ((r % 3) - 1) * 0.11, TOP + 0.08, ((r / 3) | 0) * 0.13 - 0.2);

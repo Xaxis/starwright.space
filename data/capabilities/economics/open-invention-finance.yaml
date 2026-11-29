@@ -46,4 +46,4 @@ inventions: [climb-buyout]
 scene:
   kind: network
   focus: Patents as locked nodes, opening one by one as they are bought, their links spreading to new builders.
-  params: { shape: flat, nodes: 1000, clusters: 20, links: 0.5, pulses: 0.4 }
+  params: { shape: flat, nodes: 1000, clusters: 20, links: 0.5, pulses: 0.4, motif: unlock }

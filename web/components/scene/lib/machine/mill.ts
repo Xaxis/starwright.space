@@ -6,7 +6,7 @@
  * pass goes on. The fleet is a print farm whose other frames are finished.
  */
 import type * as THREE from "three";
-import { type Kit, type Model, phase, ramp } from "./kit.ts";
+import { type Kit, type Model, ramp } from "./kit.ts";
 
 const W = 1.45;
 const TOP = 3.2;
@@ -183,7 +183,6 @@ export default function mill(kit: Kit): Model {
       kit.mesh(kit.box(0.05, 0.012, 0.66), m.alu, reel, [0, y, 0], [0, (k * Math.PI) / 3, 0]);
   kit.part(spool, [1.2, 0.4, 0], [0.8, 0, 0], 5);
 
-  const clock = phase();
   const at: [number, number] = [0, 0];
   const back: [number, number] = [0, 0];
   const fore: [number, number] = [0, 0];
@@ -206,9 +205,9 @@ export default function mill(kit: Kit): Model {
     setting: "floor",
     look: [0.7, 0.32],
     layout: { kind: "grid", spacing: [4.6, 4.6], count: 600, jitter: 0, yaw: "same" },
-    update(time, _dt, running, p) {
-      // The layers laid so far: mostly with the story, a little more with each second it runs.
-      const done = Math.min(1, ramp(p, 0.22, 0.95) + 0.003 * clock(time, kit.speed * running));
+    update(time, _dt, _run, p) {
+      // How much of the frame is laid: progress alone sets it.
+      const done = ramp(p, 0.22, 0.95);
       const n = done * LAYERS;
       const j = Math.min(LAYERS - 1, Math.floor(n));
       const s = done >= 1 ? 1 : n - j;

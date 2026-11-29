@@ -96,4 +96,4 @@ risks: >-
 scene:
   kind: compute
   focus: Two fans of laser stripes crossing on a square detector array, each crossing a multiply, the wells filling before each readout.
-  params: { kind: optical, racks: 60 }
+  params: { kind: optical, racks: 60, act: fans }

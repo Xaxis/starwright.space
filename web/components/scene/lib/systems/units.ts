@@ -92,7 +92,7 @@ export function shapes(T: T3) {
  * The looks every unit draws from. Glow looks switch on once a copy is built; the build glow
  * (the accent) shows on every look while a copy is going up. wind turns rotor blades on its own
  * clock instead of the scene's time; fill adds a gauge look, a sight glass whose level rises on
- * its clock.
+ * its clock; power makes every look's lights follow the crowd's per-copy power.
  */
 export function makeLooks(
   ctx: KindContext,
@@ -102,7 +102,8 @@ export function makeLooks(
     grow?: "rise" | "pop" | "print";
     height?: number;
     wind?: { value: number };
-    fill?: { clock: { value: number }; lo: number; hi: number };
+    fill?: { clock: { value: number }; lo: number; hi: number; tide?: boolean };
+    power?: boolean;
   } = {},
 ) {
   const grow = opts.grow ?? "rise";
@@ -130,7 +131,7 @@ export function makeLooks(
       g.stroke();
     }
   });
-  const base = { grow, bob, height: opts.height };
+  const base = { grow, bob, height: opts.height, power: opts.power };
   const accent = ctx.colour;
   const looks: Record<string, THREE.MeshStandardMaterial> = {
     white: growMaterial(ctx, clock, {
@@ -200,6 +201,8 @@ export function makeLooks(
       roughness: 0.85,
       metalness: 0.1,
     }),
+    // Crushed basalt spread on the ground: dark, matte rock powder.
+    rock: growMaterial(ctx, clock, { ...base, colour: "#2b2a28", roughness: 0.95, metalness: 0 }),
     copper: growMaterial(ctx, clock, { ...base, colour: "#c07a45", roughness: 0.3, metalness: 1 }),
     gold: growMaterial(ctx, clock, { ...base, colour: "#d8ab58", roughness: 0.22, metalness: 1 }),
     blade: growMaterial(ctx, clock, {
@@ -414,11 +417,32 @@ export function fieldUnit(ctx: KindContext, name: UnitName, accent: string): Uni
         teeth.push(s.box(56, 0.25, 6.1, 0, 10.3, z, -0.42));
         windows.push(s.box(56, 2.4, 0.2, 0, 10.4, z - 2.7));
       }
+      // The hall is four walls under its sawtooth roof, and the band of light round it a belt on
+      // the walls, not solid blocks: printed up from the ground, a solid block shows its whole top
+      // at once each time the print passes it, a hall-sized slab appearing in a single step.
       return {
         parts: [
-          P(s.merge([s.box(56, 9, 28, 0, 4.5, 0), s.cyl(1.2, 1.6, 22, 22, 11, -9, 10)]), "white"),
+          P(
+            s.merge([
+              s.box(56, 9, 0.4, 0, 4.5, 13.8),
+              s.box(56, 9, 0.4, 0, 4.5, -13.8),
+              s.box(0.4, 9, 27.2, 27.8, 4.5, 0),
+              s.box(0.4, 9, 27.2, -27.8, 4.5, 0),
+              s.cyl(1.2, 1.6, 22, 22, 11, -9, 10),
+            ]),
+            "white",
+          ),
           P(s.merge(teeth), "glass"),
-          P(s.merge([...windows, s.box(56.3, 1.1, 28.3, 0, 6, 0)]), "warm"),
+          P(
+            s.merge([
+              ...windows,
+              s.box(56.3, 1.1, 0.3, 0, 6, 14),
+              s.box(56.3, 1.1, 0.3, 0, 6, -14),
+              s.box(0.3, 1.1, 28.3, 28, 6, 0),
+              s.box(0.3, 1.1, 28.3, -28, 6, 0),
+            ]),
+            "warm",
+          ),
           P(s.cyl(1.3, 1.3, 0.7, 22, 21.6, -9, 10, true), "glow"),
           P(s.box(64, 0.08, 36, 0, 0.04, 0), "dark"),
         ],

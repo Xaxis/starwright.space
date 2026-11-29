@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: network
   focus: Standard load boxes hopping hub to hub, each leg carried by a different driverless vehicle.
-  params: { shape: flat, nodes: 1000, clusters: 24, links: 0.6, pulses: 0.9 }
+  params: { shape: flat, nodes: 1000, clusters: 24, links: 0.6, pulses: 0.9, motif: freight }

@@ -39,4 +39,4 @@ inventions: [accuracy-seed]
 scene:
   kind: orbit
   focus: A machine shop in orbit, turning out bearings and mirrors from lunar metal and glass.
-  params: { stations: 0.5, depots: 0.3 }
+  params: { stations: 0.5, depots: 0.3, motif: shop }

@@ -46,4 +46,4 @@ inventions: [cold-corridor]
 scene:
   kind: network
   focus: Cities joined by fast lines, with trains pulsing between them.
-  params: { shape: globe, nodes: 400, clusters: 25, links: 0.5, pulses: 0.6 }
+  params: { shape: globe, nodes: 400, clusters: 25, links: 0.5, pulses: 0.6, motif: freight }

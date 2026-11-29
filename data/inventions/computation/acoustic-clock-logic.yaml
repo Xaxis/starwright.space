@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: machine
   focus: A chip with a row of tiny resonators at its edge, the charge sloshing into the gates and back like a pendulum.
-  params: { shape: chip, spin: 0.6 }
+  params: { shape: chip, spin: 0.6, act: resonator }

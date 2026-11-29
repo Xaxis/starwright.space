@@ -41,4 +41,4 @@ inventions: [focal-line-relay]
 scene:
   kind: machine
   focus: A small telescope far beyond the planets, looking back at the Sun ringed by another star's light.
-  params: { shape: telescope, spin: 0.1 }
+  params: { shape: telescope, spin: 0.1, act: lens }

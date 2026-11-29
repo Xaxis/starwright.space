@@ -86,4 +86,4 @@ risks: >-
 scene:
   kind: machine
   focus: A tug with its shield inflated, glowing as it skims Earth's upper air.
-  params: { shape: vehicle, spin: 0.3 }
+  params: { shape: vehicle, spin: 0.3, act: ballute }

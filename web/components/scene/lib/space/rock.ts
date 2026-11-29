@@ -4,6 +4,10 @@
  * site is a pit or strip mine (darker, terraced) with a glowing core where ore is smelted; its
  * size grows with its share built. The shader lights the world by the Sun and keeps the
  * terminator soft, as it is on a world without air.
+ *
+ * One large crater may be set as well: a flat floor, a steep wall and a raised rim, felt through
+ * the lighting, and the shadow its rim casts across the floor from a low Sun. At the lunar poles,
+ * where the Sun never climbs more than about 1.6 degrees, that shadow covers the floor for good.
  */
 import type * as THREE from "three";
 import type { KindContext } from "../../types.ts";
@@ -53,6 +57,8 @@ uniform vec3 cHot;
 uniform float uLumpy;
 uniform vec4 uSite[${SITES}];
 uniform vec4 uSiteHeat[${SITES}];
+uniform vec4 uCrater;       // a large crater's centre (a unit vector, in the world) and radius; w 0: none
+uniform float uCraterDepth; // its depth below the rim's foot, in its radii
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vObj;
@@ -89,6 +95,12 @@ void site(vec4 s, float heat, float k, vec3 o, inout vec3 alb, inout float glow)
   glow += core * heat * (0.75 + 0.25 * sin(uTime * 2.0 + k * 1.7 + d * 80.0));
   alb += vec3(0.05) * smoothstep(s.w * 0.75, s.w * 0.95, d) * inside;
 }
+// Height across the crater, in its radii, at x radii from its centre: a flat floor, a steep wall,
+// a raised rim and its ejecta falling away outside.
+float craterH(float x) {
+  return -uCraterDepth * (1.0 - smoothstep(0.3, 1.0, x))
+    + uCraterDepth * 0.18 * exp(-(x - 1.0) * (x - 1.0) * 30.0);
+}
 void main() {
   vec3 o = normalize(vObj);
   vec3 alb = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : cTint;
@@ -116,8 +128,31 @@ void main() {
   float glow = 0.0;
   for (int i = 0; i < ${SITES}; i++) site(uSite[i], uSiteHeat[i].x, float(i), o, alb, glow);
   vec3 L = normalize(uSun - vWorld);
+  // The crater: its slopes tilt the normal, and a point inside is dark unless the Sun clears the
+  // rim between it and the Sun. The rim is taken as a level ring at its crest, which the ray
+  // leaves at the circle's far side.
+  float shade = 1.0;
+  if (uCrater.w > 0.0) {
+    vec3 C = uCrater.xyz;
+    vec3 u = normalize(vWorld);
+    vec3 q = (u - C * dot(u, C)) / uCrater.w;
+    float x = length(q);
+    if (x < 1.8) {
+      vec3 radial = q / max(x, 1e-5);
+      float slope = (craterH(x + 0.01) - craterH(max(x - 0.01, 0.0))) / 0.02;
+      N = normalize(N - radial * slope);
+      if (x < 1.0) {
+        vec3 Ls = L - C * dot(L, C);
+        float hl = max(length(Ls), 1e-5);
+        float tanE = dot(L, C) / hl;
+        float b = dot(q, Ls / hl);
+        float t = -b + sqrt(max(b * b - x * x + 1.0, 0.0));
+        shade = smoothstep(-0.01, 0.01, craterH(x) + tanE * t - craterH(1.0));
+      }
+    }
+  }
   float mu = dot(N, L);
-  float lit = smoothstep(-0.04, 0.16, mu) * pow(clamp(mu, 0.0, 1.0), 0.6);
+  float lit = smoothstep(-0.04, 0.16, mu) * pow(clamp(mu, 0.0, 1.0), 0.6) * shade;
   vec3 c = alb * (lit * 1.25 + 0.012);
   c += cHot * glow * 2.4;
   gl_FragColor = vec4(c, 1.0);
@@ -128,6 +163,9 @@ export interface World {
   mesh: THREE.Mesh;
   /** Set site i: a unit direction (object space), its angular radius (radians, 0 hides it) and heat. */
   site(i: number, dir: THREE.Vector3, radius: number, heat: number): void;
+  /** Set the large crater: its centre (a unit direction in the world), angular radius (radians) and
+   * depth (in its radii). */
+  crater(dir: THREE.Vector3, radius: number, depth: number): void;
   uniforms: { uBump: { value: number }; uTime: { value: number }; uSun: { value: THREE.Vector3 } };
   update(time: number, camera: THREE.Camera): void;
   dispose(): void;
@@ -163,6 +201,8 @@ export function makeWorld(
     cHot: { value: lin(ctx, o.hot ?? "#ff7a2a") },
     uSite: { value: Array.from({ length: SITES }, () => new T.Vector4()) },
     uSiteHeat: { value: Array.from({ length: SITES }, () => new T.Vector4()) },
+    uCrater: { value: new T.Vector4() },
+    uCraterDepth: { value: 0 },
   };
   const mat = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms });
   const mesh = new T.Mesh(geo, mat);
@@ -174,6 +214,10 @@ export function makeWorld(
       if (!v) return;
       v.set(dir.x, dir.y, dir.z, radius);
       uniforms.uSiteHeat.value[i]?.setX(heat);
+    },
+    crater(dir, radius, depth) {
+      uniforms.uCrater.value.set(dir.x, dir.y, dir.z, radius);
+      uniforms.uCraterDepth.value = depth;
     },
     update(time, camera) {
       uniforms.uTime.value = time;

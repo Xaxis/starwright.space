@@ -43,4 +43,4 @@ inventions: [foil-freight]
 scene:
   kind: mercury
   focus: Mercury's drivers flinging mass outward to the swarm's orbits.
-  params: { mined: 0.4, drivers: 8 }
+  params: { mined: 0.4, drivers: 8, motif: freight }

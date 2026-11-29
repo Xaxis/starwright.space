@@ -89,4 +89,4 @@ risks: >-
 scene:
   kind: compute
   focus: A wafer moving through a chain of sealed chambers, the electron beams drawing on it as it passes.
-  params: { kind: wafer, racks: 6, radiators: 0.1 }
+  params: { kind: wafer, racks: 6, radiators: 0.1, act: chain }

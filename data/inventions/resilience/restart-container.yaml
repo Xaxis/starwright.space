@@ -73,4 +73,4 @@ risks: >-
 scene:
   kind: replicator
   focus: One container opening into a workshop, then a second container's parts taking shape beside it.
-  params: { unit: cube, generations: 4, closure: 0.5 }
+  params: { unit: cube, generations: 4, closure: 0.5, motif: container }

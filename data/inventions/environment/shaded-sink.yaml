@@ -96,4 +96,4 @@ risks: >-
 scene:
   kind: field
   focus: Rows of panels on dry land, dark strips of rock powder beneath their lower edges where the rain runs off.
-  params: { unit: panel, count: 5000, terrain: desert }
+  params: { unit: panel, count: 5000, terrain: desert, rock: true }

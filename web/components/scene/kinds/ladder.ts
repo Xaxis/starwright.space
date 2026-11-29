@@ -7,6 +7,11 @@
  * mined to build more, and the swarm widens into a band and closes into a shell that glows with
  * the heat it sheds, a lane of daylight kept open toward Earth.
  *
+ * With `thread`, a gold thread of capital climbs the rungs with the story: from a city at night
+ * across to the deserts' panels, up to the geostationary ring, out to the factories at L5, to the
+ * swarm's first ring, to Mercury's mines and up onto the shell, each length drawn out as its rung
+ * is reached.
+ *
  * Distances are in Earth radii and true to scale: the Moon at 60, the Sun 109 across at 23,481.
  * Mercury, the planets' markers and the swarm's collectors are drawn far larger than life.
  * Progress runs 0 to 1 across the ladder's rungs, one rung per beat, evenly spaced.
@@ -560,6 +565,67 @@ const ladder: Kind = (ctx) => {
   shell.position.copy(sunPos);
   scene.add(shell);
 
+  // --- The thread of capital ---------------------------------------------------------------------
+  // One length per rung, each drawn out from its start as the story reaches the rung, pulses
+  // running up it. The lengths on Earth turn with it; the one up from the geostationary ring
+  // follows its turning end.
+  const thread = ctx.params.thread === true;
+  const bow = (a: THREE.Vector3, b: THREE.Vector3, lift: THREE.Vector3, n = 32) => {
+    const mid = a.clone().add(b).multiplyScalar(0.5).add(lift);
+    return Array.from({ length: n + 1 }, (_, j) => {
+      const t = j / n;
+      return a
+        .clone()
+        .multiplyScalar((1 - t) * (1 - t))
+        .addScaledVector(mid, 2 * (1 - t) * t)
+        .addScaledVector(b, t * t);
+    });
+  };
+  const city = ll(2, 48, 1.012);
+  const desert = ll(46, 23, 1.012);
+  const overhead = ll(46, 0, GEO);
+  const across = Array.from({ length: 41 }, (_, j) =>
+    city
+      .clone()
+      .lerp(desert, j / 40)
+      .setLength(1.012 + 0.04 * Math.sin((Math.PI * j) / 40)),
+  );
+  const ringAt = (th: number, lat: number) =>
+    new T.Vector3(
+      Math.cos(lat) * Math.cos(th) * R,
+      Math.sin(lat) * R,
+      -Math.cos(lat) * Math.sin(th) * R,
+    ).add(sunPos);
+  const firstRing = ringAt(0.5, 0);
+  const shellTop = ringAt(1.6, 0.9);
+  const upGeo = bow(overhead, l5At, new T.Vector3(0, 8, 0));
+  const lengthsOf: THREE.Vector3[][] = [
+    across,
+    bow(desert, overhead, desert.clone().setLength(1.6)),
+    upGeo,
+    bow(l5At, firstRing, new T.Vector3(0, 0.06 * AU, 0)),
+    bow(firstRing, mercuryAt, new T.Vector3(0, 0.05 * AU, 0)),
+    bow(mercuryAt, shellTop, new T.Vector3(0.1 * AU, 0, 0)),
+  ];
+  const threads = (thread ? lengthsOf : []).map((pts, i) => {
+    const r = makeRibbons(ctx, [{ points: pts, seed: i * 0.37 }], {
+      colour: "#ffe08a",
+      pulse: "#ffffff",
+      width: 1.5,
+      pulses: 2,
+      speed: 0.3,
+      base: 0.7,
+    });
+    r.reveal.value = 0;
+    r.on.value = 0;
+    r.mesh.visible = false;
+    if (i < 2) earth.spin.add(r.mesh);
+    else scene.add(r.mesh);
+    return r;
+  });
+  const geoWorld = new T.Vector3();
+  const upGeoNow = upGeo.map((v) => v.clone());
+
   // --- The camera's path: one shot per beat, a smooth curve through them -------------------------
   // A wider swarm needs the late shots further out.
   const wide = Math.min(3, Math.max(0.6, R / (0.6 * AU)));
@@ -684,6 +750,26 @@ const ladder: Kind = (ctx) => {
       shellU.uOn.value = closing ** 1.6;
       camera.getWorldPosition(shellU.uCam.value);
       zodiacal.material.opacity = 0.3 * ramp(lv, 3.3, 4.2) * (1 - 0.9 * closing);
+      if (thread) {
+        // The length up from the ring starts where the ring's point over the desert is now.
+        earth.spin.updateWorldMatrix(true, false);
+        geoWorld.copy(overhead).applyMatrix4(earth.spin.matrixWorld);
+        const a = upGeo[0] as THREE.Vector3;
+        const shift = geoWorld.sub(a);
+        const n = upGeo.length - 1;
+        for (let j = 0; j <= n; j++)
+          (upGeoNow[j] as THREE.Vector3)
+            .copy(upGeo[j] as THREE.Vector3)
+            .addScaledVector(shift, 1 - j / n);
+        threads[2]?.set(0, upGeoNow);
+        threads.forEach((r, i) => {
+          const k = ramp(p, at(i) + 0.015, at(i + 1));
+          r.reveal.value = k * 1.02;
+          r.on.value = ramp(k, 0, 0.08);
+          r.mesh.visible = k > 0;
+          r.update(time);
+        });
+      }
       for (const s of pointSets) s.update(time, px);
     },
     dispose() {
@@ -695,6 +781,7 @@ const ladder: Kind = (ctx) => {
       moon.dispose();
       mercury.dispose();
       for (const r of rings) r.dispose();
+      for (const r of threads) r.dispose();
       for (const s of sprites) s.material.dispose();
       shellGeo.dispose();
       shellMat.dispose();

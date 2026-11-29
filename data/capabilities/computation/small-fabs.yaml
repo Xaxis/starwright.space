@@ -44,4 +44,4 @@ inventions: [vacuum-fab]
 scene:
   kind: field
   focus: Container fabs on city blocks, each one lit while it runs a batch.
-  params: { unit: fab, count: 400, terrain: city }
+  params: { unit: fab, count: 400, terrain: city, lights: batch }

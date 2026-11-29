@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: network
   focus: Ocean routes with tanker bases along them, airliners meeting tankers in flight.
-  params: { shape: globe, nodes: 300, clusters: 20, links: 0.5, pulses: 0.8 }
+  params: { shape: globe, nodes: 300, clusters: 20, links: 0.5, pulses: 0.8, motif: relay }

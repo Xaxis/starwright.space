@@ -44,4 +44,4 @@ inventions: [impactor-train]
 scene:
   kind: network
   focus: The catalogue of near-Earth asteroids filling in around the Sun, each dot one tracked object, until no large one is unknown.
-  params: { shape: system, nodes: 4000, clusters: 6, links: 0.1, pulses: 0.4 }
+  params: { shape: system, nodes: 4000, clusters: 6, links: 0.1, pulses: 0.4, layout: orbits }

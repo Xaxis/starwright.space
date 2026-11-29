@@ -43,4 +43,4 @@ inventions: [partial-reprogramming-therapy]
 scene:
   kind: cell
   focus: An aged cell visibly restored toward a younger state as a therapy acts on it.
-  params: { type: animal, organelles: 0.7, divide: true, glow: 0.5 }
+  params: { type: animal, organelles: 0.7, divide: true, glow: 0.5, act: restore }

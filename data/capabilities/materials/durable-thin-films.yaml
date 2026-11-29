@@ -38,4 +38,4 @@ inventions: [glasswing]
 scene:
   kind: machine
   focus: A square of collector film, a few micrometres thick, turning in sunlight close to the Sun.
-  params: { shape: panel, spin: 0.3 }
+  params: { shape: panel, spin: 0.3, act: film }

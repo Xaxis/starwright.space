@@ -183,6 +183,7 @@ export default function relay(kit: Kit): Model {
   chainGeo.rotateX(Math.PI / 2);
   const chain = kit.mesh(chainGeo, beamMat(chainU), root);
   chainU.uFront.value = 1e4;
+  const beams = [inU, outU, chainU];
   for (const o of [inBeam, outBeam, chain]) {
     kit.solo(o);
     o.userData.noGhost = true;
@@ -208,8 +209,10 @@ export default function relay(kit: Kit): Model {
     update(time, _dt, run, p) {
       const power = kit.fade * (0.3 + 0.7 * run);
       const t = time * kit.speed + p * 4;
-      // The film waits folded small at the hub, then spreads to the hoop as the hoop closes.
-      sheet.scale.setScalar(mix(0.22, 1, ramp(p, 0.08, 0.3)));
+      // The film waits folded small at the hub, then spreads to the hoop as the hoop closes and
+      // the beam comes in. It spreads over a long stretch: the film is most of the frame, so a
+      // quick spread would change the whole picture in one step.
+      sheet.scale.setScalar(mix(0.22, 1, ramp(p, 0.02, 0.38)));
       film.uTime.value = t;
       film.uOn.value = kit.fade;
       // The beam comes down the line, lands, and is passed on.
@@ -223,7 +226,7 @@ export default function relay(kit: Kit): Model {
       outU.uOn.value = power * ramp(p, 0.37, 0.4);
       next.material.opacity = 0.8 * kit.fade * ramp(p, 0.47, 0.53);
       chainU.uOn.value = kit.fade * ramp(p, 0.55, 0.8);
-      for (const u of [inU, outU, chainU]) u.uTime.value = t;
+      for (const u of beams) u.uTime.value = t;
     },
   };
 }

@@ -80,4 +80,4 @@ risks: >-
 scene:
   kind: lattice
   focus: A row of tips over a silicon crystal, each lifting hydrogen atoms off in the same exact pattern.
-  params: { structure: diamond, defects: 0.01 }
+  params: { structure: diamond, defects: 0.01, act: etch }

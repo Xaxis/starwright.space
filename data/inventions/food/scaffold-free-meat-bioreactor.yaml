@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: cell
   focus: Muscle and fat cells growing in rows along fine hollow fibres that carry their food.
-  params: { type: animal, organelles: 0.6, divide: true, glow: 0.2 }
+  params: { type: animal, organelles: 0.6, divide: true, glow: 0.2, act: fibres }

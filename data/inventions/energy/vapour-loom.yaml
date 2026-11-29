@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: machine
   focus: A turning drum in open space, glowing evaporation sources beneath it and a sheet of film peeling away into the sunlight.
-  params: { shape: printer, spin: 0.5 }
+  params: { shape: printer, spin: 0.5, act: loom }

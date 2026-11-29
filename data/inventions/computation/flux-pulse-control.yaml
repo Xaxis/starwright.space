@@ -95,4 +95,4 @@ risks: >-
 scene:
   kind: compute
   focus: A cryostat's stack of cold plates, a few glass fibres running down where bundles of coaxial cable used to, and a grid of qubits pulsing at the bottom.
-  params: { kind: quantum, racks: 16 }
+  params: { kind: quantum, racks: 16, act: fibre }

@@ -11,6 +11,8 @@ export interface Fleet {
   group: THREE.Group;
   /** How many copies there can be. */
   max: number;
+  /** The count at which the last copy has finished growing in. */
+  whole: number;
   /** How far from the machine the v-th nearest copy stands. */
   reach(v: number): number;
   /** Show this many copies (fractional: the newest grow in). */
@@ -104,6 +106,24 @@ export function makeFleet(kit: Kit, root: THREE.Group, layout: Layout, fwd: THRE
       }
     }
     places.sort((a, b) => a.d - b.d);
+    if (layout.clear) {
+      const { r: radius, at } = layout.clear;
+      const tilt = new T.Euler();
+      const ballOf = (x: Place) => {
+        tilt.set(x.tilt.x, x.yaw, x.tilt.z, "YXZ");
+        return new T.Vector3(...at).multiplyScalar(x.s).applyEuler(tilt).add(x.p);
+      };
+      const kept = [{ c: new T.Vector3(...at), s: 1 }];
+      const clear: Place[] = [];
+      for (let i = 0; i < places.length && clear.length < n; i++) {
+        const x = places[i] as Place;
+        const c = ballOf(x);
+        if (kept.some((k) => k.c.distanceTo(c) < radius * (k.s + x.s))) continue;
+        kept.push({ c, s: x.s });
+        clear.push(x);
+      }
+      places.splice(0, places.length, ...clear);
+    }
     places.length = Math.min(places.length, n);
   }
   const max = places.length;
@@ -154,6 +174,12 @@ export function makeFleet(kit: Kit, root: THREE.Group, layout: Layout, fwd: THRE
     if (total < rel.length) return;
     const mesh = new T.InstancedMesh(src.geometry, src.material, total);
     mesh.count = 0;
+    // An instanced source coloured per instance (a screen's rows of bases) keeps its colours in
+    // every copy.
+    if (inner.isInstancedMesh && inner.instanceColor) {
+      const c = new T.Color();
+      for (let k = 0; k < total; k++) mesh.setColorAt(k, inner.getColorAt(k % rel.length, c));
+    }
     mesh.frustumCulled = false;
     mesh.renderOrder = src.renderOrder;
     group.add(mesh);
@@ -178,7 +204,10 @@ export function makeFleet(kit: Kit, root: THREE.Group, layout: Layout, fwd: THRE
 
   let shown = 0;
   let visible = 0;
+  // Each copy grows in over a band of the count, so the copies arrive in staggered rings. The
+  // count runs past max until the last ring is whole, so the closing frame shows every copy full size.
   const band = (v: number) => Math.max(1, v * 0.18);
+  const whole = Math.max(max, (max - 1) / 0.82);
   const scaleAt = (v: number, i: number) => Math.min(1, Math.max(0, (v - i) / band(v)));
 
   function moving(c: Copy, hi: number) {
@@ -205,15 +234,16 @@ export function makeFleet(kit: Kit, root: THREE.Group, layout: Layout, fwd: THRE
   return {
     group,
     max,
+    whole,
     reach: (v) =>
       v <= 0 || !max ? 0 : (reachOf[Math.min(max - 1, Math.max(0, Math.ceil(v) - 1))] as number),
     show(v) {
-      v = Math.min(max, Math.max(0, v));
+      v = Math.min(whole, Math.max(0, v));
       if (v === shown) return;
       const lo = Math.max(0, Math.floor(Math.min(v - band(v), shown - band(shown))) - 1);
       const hi = Math.min(max, Math.ceil(Math.max(v, shown)));
       for (let i = lo; i < hi; i++) frame(i, scaleAt(v, i));
-      visible = Math.ceil(v);
+      visible = Math.min(max, Math.ceil(v));
       for (const c of copies) {
         c.mesh.count = Math.min(c.mesh.instanceMatrix.count, visible * c.rel.length);
         if (!c.spin && !c.live) writeStatic(c, lo, hi);

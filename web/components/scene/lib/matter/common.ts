@@ -447,12 +447,9 @@ export function annulus(
   // Lathe angles run from +z toward +x; our wedge is in atan(z, x) terms.
   const keep0 = open[1];
   const keepLen = Math.PI * 2 - (open[1] - open[0]);
-  const lathe = new T.LatheGeometry(
-    pts,
-    segments,
-    Math.PI / 2 - keep0 - keepLen,
-    keepLen,
-  ).toNonIndexed();
+  // Some three.js releases build a lathe without an index; converting one again only warns.
+  const built = new T.LatheGeometry(pts, segments, Math.PI / 2 - keep0 - keepLen, keepLen);
+  const lathe = built.index ? built.toNonIndexed() : built;
   const caps: number[] = [];
   for (const a of [open[0], open[1]]) {
     const c = Math.cos(a);

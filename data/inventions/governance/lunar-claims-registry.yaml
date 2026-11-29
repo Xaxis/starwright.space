@@ -87,4 +87,4 @@ risks: >-
 scene:
   kind: moon
   focus: Claims at the lunar south pole lighting up as they are filed, and fading when their milestones pass unmet.
-  params: { bases: 0.4, mines: 0.5 }
+  params: { bases: 0.4, mines: 0.5, motif: claims }

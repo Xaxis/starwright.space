@@ -6,6 +6,7 @@
  */
 import foundry from "./foundry.ts";
 import { type Kit, type Model, phase, ramp } from "./kit.ts";
+import loom from "./loom.ts";
 import mill from "./mill.ts";
 
 const W = 1.45;
@@ -20,6 +21,8 @@ export default function printer(kit: Kit): Model {
   // Lines that write genetic material share the printer's place in the data, not its machinery.
   if (kit.act === "dna" || kit.act === "vials") return foundry(kit, kit.act);
   if (kit.act === "frame") return mill(kit);
+  // So does a loom that grows film on a drum in open space.
+  if (kit.act === "loom") return loom(kit);
   const { T, m } = kit;
   const root = new T.Group();
 

@@ -42,4 +42,4 @@ inventions: [gigawatt-guild]
 scene:
   kind: field
   focus: A solar field being built row by row by crews that include trainees from the town nearby.
-  params: { unit: panel, count: 3000, terrain: plain }
+  params: { unit: panel, count: 3000, terrain: plain, crews: true }

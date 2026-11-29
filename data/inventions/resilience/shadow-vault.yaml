@@ -81,4 +81,4 @@ risks: >-
 scene:
   kind: moon
   focus: A dark crater near the lunar pole, with a small robotic vault in its floor.
-  params: { bases: 0.15, mines: 0.05, telescopes: false }
+  params: { bases: 0.15, mines: 0.05, telescopes: false, motif: vault }

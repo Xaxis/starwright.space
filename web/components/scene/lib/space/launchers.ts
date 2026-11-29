@@ -15,7 +15,7 @@ import {
   makeStation,
   type Shapes,
 } from "./craft.ts";
-import { makeDriver } from "./driver.ts";
+import { makeDriver, type Payload } from "./driver.ts";
 import { grow, grower, ll, mix, ramp, type Shot } from "./kit.ts";
 import { makeDots, makeFlow } from "./points.ts";
 import { headAt, makeRibbons, pointAlong } from "./ribbons.ts";
@@ -46,6 +46,10 @@ export interface LaunchEnv {
   target?: boolean;
   /** Rockets only: each booster flies back after staging and lands on its pad. */
   land?: boolean;
+  /** Mass drivers only: what the driver throws. */
+  payload?: Payload;
+  /** The Earth's direction in the root's frame, from another world. */
+  home?: THREE.Vector3;
 }
 
 export interface Rig {
@@ -697,11 +701,20 @@ function massDriver(env: LaunchEnv): Rig {
   const b = siteAt(env, 0.14, 0, 0.004);
   const dir = b.clone().sub(a).normalize();
   const up = b.clone().normalize();
+  // Glass for a parasol goes to the Sun and Earth's first Lagrange point, 1.5 million km sunward of
+  // the Earth: from the Moon (384,400 km out) that is close to straight at the Sun.
+  const l1 =
+    env.payload === "glass" && env.home
+      ? env.home.clone().multiplyScalar(384_400).addScaledVector(env.sun, 1.5e6).normalize()
+      : undefined;
   const rig = makeDriver(ctx, s, m, bag, {
     a,
     b,
-    to: b.clone().addScaledVector(dir, 6).addScaledVector(up, 2.6),
-    bend: up.clone().multiplyScalar(0.9),
+    to: l1
+      ? b.clone().addScaledVector(l1, 7)
+      : b.clone().addScaledVector(dir, 6).addScaledVector(up, 2.6),
+    bend: up.clone().multiplyScalar(l1 ? 0.6 : 0.9),
+    payload: env.payload,
     coils: 64,
     coilSize: 0.006,
     slug: 0.0045,

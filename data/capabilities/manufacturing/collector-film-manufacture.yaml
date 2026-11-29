@@ -36,4 +36,4 @@ inventions: [ribbon-draw]
 scene:
   kind: orbit
   focus: Film lines in orbit unrolling bright ribbons that are cut and folded into collectors.
-  params: { stations: 0.3, collectors: 0.9, radiators: 0.2 }
+  params: { stations: 0.3, collectors: 0.9, radiators: 0.2, motif: film }

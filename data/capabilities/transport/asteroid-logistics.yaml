@@ -44,4 +44,4 @@ inventions: [foil-freight]
 scene:
   kind: network
   focus: Streams of cargo spiralling in from the asteroid belt toward the inner planets.
-  params: { shape: system, nodes: 2000, clusters: 8, links: 0.3, pulses: 0.9 }
+  params: { shape: system, nodes: 2000, clusters: 8, links: 0.3, pulses: 0.9, motif: freight }

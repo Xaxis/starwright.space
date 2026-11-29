@@ -8,19 +8,43 @@
  * Params: unit (what is repeated), count (how many at the end, up to 20,000), terrain, and four
  * that change the setting, each off unless set:
  *   sky: "grey"          the Sun dimmed for years: a low grey deck, flat dim light, failed crops
+ *   sky: "night"         the field at night, lit only by its own lights
  *   replaces: "pasture"  on a plain, grazed pasture and its herds recede as the field spreads,
  *                        meadow growing back on the land behind them
  *   pour: true           each finished copy sends its product down a header along its row, on
  *                        to the road and back along the trunks toward the centre
  *   beside: "turbine"    a wind farm grows behind the field, its power running in along the
  *                        ground; tanks fill when gusts give the grid power to spare
+ *   beside: "panel"      a solar field grows behind it; tanks fill by day and empty by night
+ *   rock: true           crushed basalt: a dark strip under each panel's drip edge, or spread
+ *                        over the plain's fields around other units, as the field spreads
+ *   crews: true          a crew at each copy going up, a worker in high-visibility orange with
+ *                        two apprentices in the record's colour
+ *   replaces: "furnace"  blast furnaces and their smoke stand where the field will go, going cold
+ *                        and coming down ahead of it
+ *   retrofit: true       every copy stands from the start, venting; the story fits each with
+ *                        capture, its lights coming on and its plume clearing
+ *   beside: "pans"       a desalination plant and a chain of evaporation pans behind the field,
+ *                        the brine thickening pan to pan, each pan its mineral's colour
+ *   lights: "batch"      each copy lit only while it runs a batch
+ *   lights: "trays"      towers' grow lights come on tray by tray as each tray goes in
+ *   lights: "piped"      sunlight piped down glowing light guides from a roof collector into
+ *                        every tray of a tower
+ *   pace: "doublings"    the field grows in doublings, each a quick burst and then a pause
  * Units are metres; the field sits on y = 0, panels facing +z, toward the low Sun.
  */
 
+import type * as THREE from "three";
 import { glowTexture } from "../lib/bodies.ts";
 import { rng } from "../lib/particles.ts";
 import { type Flow, makeFlow, makeGlows, makeLinks } from "../lib/systems/glow.ts";
-import { type Crowd, makeClock, makeCrowd } from "../lib/systems/grow.ts";
+import {
+  type Crowd,
+  canvasTexture,
+  growMaterial,
+  makeClock,
+  makeCrowd,
+} from "../lib/systems/grow.ts";
 import {
   crowd,
   logMix,
@@ -32,8 +56,8 @@ import {
 } from "../lib/systems/kit.ts";
 import { GREY_SKY, lightFromSky, makeGroundSky, makeSkyEarth, SKIES } from "../lib/systems/sky.ts";
 import { makeTerrain, type TerrainName } from "../lib/systems/terrain.ts";
-import { fieldUnit, makeLooks, shapes, type UnitName } from "../lib/systems/units.ts";
-import type { Kind, View } from "../types.ts";
+import { fieldUnit, makeLooks, shapes, type Unit, type UnitName } from "../lib/systems/units.ts";
+import type { Kind, KindContext, View } from "../types.ts";
 
 const UNITS: UnitName[] = [
   "panel",
@@ -51,6 +75,65 @@ const UNITS: UnitName[] = [
 ];
 const TERRAINS: TerrainName[] = ["desert", "sea", "plain", "ice", "regolith", "city"];
 
+/** Each copy's place, and for rows its block (i, j) and row, which its cable follows. */
+type Spot = {
+  x: number;
+  z: number;
+  yaw: number;
+  key: number;
+  i?: number;
+  j?: number;
+  row?: number;
+};
+
+/**
+ * Places for n copies of a unit in blocks along roads, block (0, 0) on the origin: blocks nearest
+ * the centre first (jittered, so the field's edge is ragged), copies within a block from its middle
+ * out. Not yet in build order: sort by key.
+ */
+function rowSpots(unit: Unit, n: number): Spot[] {
+  const spots: Spot[] = [];
+  const [bx, bz] = unit.block;
+  const [sx, sz] = unit.spacing;
+  const per = bx * bz;
+  const W = bx * sx + unit.road;
+  const D = bz * sz + unit.road;
+  const blocks = Math.ceil(n / per);
+  const side = Math.ceil(Math.sqrt(blocks)) + 3;
+  const cand: { i: number; j: number; key: number }[] = [];
+  for (let i = -side; i <= side; i++) {
+    for (let j = -side; j <= side; j++) {
+      const h = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
+      cand.push({ i, j, key: Math.hypot(i * W, j * D * 1.25) * (1 + 0.3 * (h - Math.floor(h))) });
+    }
+  }
+  cand.sort((a, b) => a.key - b.key);
+  const midC = (bx - 1) / 2;
+  const midR = (bz - 1) / 2;
+  const within: { c: number; r: number; k: number }[] = [];
+  for (let r = 0; r < bz; r++)
+    for (let c = 0; c < bx; c++)
+      within.push({ c, r, k: Math.abs(r - midR) * bx * 2 + Math.abs(c - midC) });
+  within.sort((a, b) => a.k - b.k);
+  for (let b = 0; b < blocks; b++) {
+    const blk = cand[b] as { i: number; j: number };
+    for (let w = 0; w < per; w++) {
+      const cell = within[w] as { c: number; r: number };
+      spots.push({
+        x: blk.i * W + (cell.c - midC) * sx,
+        z: blk.j * D + (cell.r - midR) * sz,
+        yaw: 0,
+        // Neighbouring blocks go up together, as crews would build them.
+        key: b + 2.5 * (w / per),
+        i: blk.i,
+        j: blk.j,
+        row: b * bz + cell.r,
+      });
+    }
+  }
+  return spots;
+}
+
 /**
  * The wind over a farm beside the field, 0 to 1, in slow gusts and lulls about a minute apart, and
  * how far its rotors have turned by time t: the integral of a turning rate that follows the wind,
@@ -62,6 +145,96 @@ const rotorTurn = (t: number) =>
   0.75 *
     ((0.24 * (1 - Math.cos(0.105 * t))) / 0.105 +
       (0.14 * (Math.cos(1.3) - Math.cos(0.29 * t + 1.3))) / 0.29);
+
+/** A source of smoke or gas, and when (on the field's build clock) it stops, dying away over fade. */
+interface PuffSource {
+  x: number;
+  y: number;
+  z: number;
+  until: number;
+  fade: number;
+}
+
+interface Puffs {
+  mesh: THREE.InstancedMesh;
+  update(time: number, clock: number): void;
+  dispose(): void;
+}
+
+/**
+ * Puffs rising from each source and drifting downwind, growing as they go and thinning away at the
+ * top: lit, translucent balls placed each frame, a few for each source. A source dies away as the
+ * build clock passes its time, its puffs shrinking to nothing.
+ */
+function makePuffs(
+  ctx: KindContext,
+  src: PuffSource[],
+  o: {
+    per: number;
+    colour: string;
+    opacity: number;
+    rise: number;
+    drift: number;
+    size: number;
+    life: number;
+    wind: THREE.Vector3;
+  },
+): Puffs {
+  const T = ctx.three;
+  const count = src.length * o.per;
+  const geo = new T.IcosahedronGeometry(1, 1);
+  const mat = new T.MeshStandardMaterial({
+    color: o.colour,
+    roughness: 1,
+    metalness: 0,
+    transparent: true,
+    opacity: o.opacity,
+    depthWrite: false,
+  });
+  const mesh = new T.InstancedMesh(geo, mat, Math.max(1, count));
+  mesh.count = count;
+  mesh.frustumCulled = false;
+  const r = rng(91);
+  const phase = Float32Array.from({ length: count }, () => r());
+  const m = new T.Matrix4();
+  const q = new T.Quaternion();
+  const at = new T.Vector3();
+  const sc = new T.Vector3();
+  let lastTime = Number.NaN;
+  let lastClock = Number.NaN;
+  return {
+    mesh,
+    update(time, clock) {
+      if (time === lastTime && clock === lastClock) return;
+      lastTime = time;
+      lastClock = clock;
+      for (let i = 0; i < src.length; i++) {
+        const sr = src[i] as PuffSource;
+        const alive = 1 - ramp(clock, sr.until - sr.fade, sr.until);
+        for (let j = 0; j < o.per; j++) {
+          const k = i * o.per + j;
+          const age = (((time / o.life + (phase[k] as number) + j / o.per) % 1) + 1) % 1;
+          const env = ramp(age, 0, 0.15) * (1 - ramp(age, 0.65, 1));
+          const size = o.size * (0.4 + 1.4 * age) * env * alive;
+          at.set(
+            sr.x + o.wind.x * o.drift * age,
+            sr.y + o.rise * age,
+            sr.z + o.wind.z * o.drift * age,
+          );
+          sc.setScalar(Math.max(size, 1e-4));
+          m.compose(at, q, sc);
+          mesh.setMatrixAt(k, m);
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    dispose() {
+      geo.dispose();
+      mat.dispose();
+      mesh.dispose();
+    },
+  };
+}
 
 const field: Kind = (ctx) => {
   const T = ctx.three;
@@ -79,26 +252,31 @@ const field: Kind = (ctx) => {
   const big = Math.max(...unit.size);
   const wet = terrainName === "sea";
   const grey = ctx.params.sky === "grey";
+  const night = ctx.params.sky === "night";
   const pasture = ctx.params.replaces === "pasture" && terrainName === "plain";
   const pour = ctx.params.pour === true && unit.layout === "rows";
   const beside = ctx.params.beside === "turbine" && unitName !== "turbine";
-  const gauge = beside && unitName === "tank";
+  const solar = ctx.params.beside === "panel" && unitName !== "panel";
+  const gauge = (beside || solar) && unitName === "tank";
+  const rock = ctx.params.rock === true;
+  // Rock on a panel field lies in strips where each row sheds its rain; around other units it is
+  // spread over the plain's fields.
+  const rockStrips = rock && unitName === "panel";
+  const rockFields = rock && !rockStrips && terrainName === "plain";
+  const crews = ctx.params.crews === true;
+  const furnace = ctx.params.replaces === "furnace" && terrainName !== "sea";
+  const retrofit = ctx.params.retrofit === true;
+  const pans = ctx.params.beside === "pans" && !wet;
+  const batch = ctx.params.lights === "batch";
+  const trays = ctx.params.lights === "trays" && unitName === "tower";
+  const piped = ctx.params.lights === "piped" && unitName === "tower";
+  const doublings = ctx.params.pace === "doublings";
   const s = shapes(T);
   const azStart = Math.PI / 2 - 0.55;
   const azEnd = Math.PI / 2 + 0.35;
 
   // --- Where each copy stands, in the order they are built ---------------------------------------
   const rand = rng(7 + n);
-  /** Each copy's place, and for rows its block (i, j) and row, which its cable follows. */
-  type Spot = {
-    x: number;
-    z: number;
-    yaw: number;
-    key: number;
-    i?: number;
-    j?: number;
-    row?: number;
-  };
   const spots: Spot[] = [];
   if (unit.layout === "rings") {
     // Rings around a centre: heliostats around their tower, houses around the kit that powers them.
@@ -121,46 +299,7 @@ const field: Kind = (ctx) => {
       }
       ring++;
     }
-  } else {
-    const [bx, bz] = unit.block;
-    const [sx, sz] = unit.spacing;
-    const per = bx * bz;
-    const W = bx * sx + unit.road;
-    const D = bz * sz + unit.road;
-    const blocks = Math.ceil(n / per);
-    const side = Math.ceil(Math.sqrt(blocks)) + 3;
-    const cand: { i: number; j: number; key: number }[] = [];
-    for (let i = -side; i <= side; i++) {
-      for (let j = -side; j <= side; j++) {
-        const h = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
-        cand.push({ i, j, key: Math.hypot(i * W, j * D * 1.25) * (1 + 0.3 * (h - Math.floor(h))) });
-      }
-    }
-    cand.sort((a, b) => a.key - b.key);
-    const midC = (bx - 1) / 2;
-    const midR = (bz - 1) / 2;
-    const within: { c: number; r: number; k: number }[] = [];
-    for (let r = 0; r < bz; r++)
-      for (let c = 0; c < bx; c++)
-        within.push({ c, r, k: Math.abs(r - midR) * bx * 2 + Math.abs(c - midC) });
-    within.sort((a, b) => a.k - b.k);
-    for (let b = 0; b < blocks; b++) {
-      const blk = cand[b] as { i: number; j: number };
-      for (let w = 0; w < per; w++) {
-        const cell = within[w] as { c: number; r: number };
-        spots.push({
-          x: blk.i * W + (cell.c - midC) * sx,
-          z: blk.j * D + (cell.r - midR) * sz,
-          yaw: 0,
-          // Neighbouring blocks go up together, as crews would build them.
-          key: b + 2.5 * (w / per),
-          i: blk.i,
-          j: blk.j,
-          row: b * bz + cell.r,
-        });
-      }
-    }
-  }
+  } else for (const sp of rowSpots(unit, n)) spots.push(sp);
   spots.sort((a, b) => a.key - b.key);
   spots.length = n;
 
@@ -289,7 +428,14 @@ const field: Kind = (ctx) => {
    * it; at the end the whole field with a margin, so the last copy's lights (full at 1.24 n on
    * this clock) are on in the final frame.
    */
-  const standing = (p: number) => 1.3 * Math.exp(p * Math.log(n));
+  const standing = (p: number) => {
+    if (!doublings) return 1.3 * Math.exp(p * Math.log(n));
+    // In doublings: each doubling goes up in a burst over its first half, then creeps while the
+    // next is readied. The clock still reaches 1.3 n at the end (within a few percent).
+    const d = p * Math.log2(n);
+    const f = d - Math.floor(d);
+    return 1.3 * 2 ** (Math.floor(d) + 0.85 * ramp(f, 0, 0.55) + 0.15 * f);
+  };
 
   // Pasture's front: a ring round the built area that widens with it, the land inside it freed
   // from grazing. It starts just past the first copy's site.
@@ -327,8 +473,59 @@ const field: Kind = (ctx) => {
     }
   }
 
+  // --- The solar field beside the main one ---------------------------------------------------------
+  // Up to forty panels for every copy, in the panel's own blocks, behind the field (the side away
+  // from the camera), built in step with it: a factory town's land covered in what it makes, or
+  // the solar field a store fills from.
+  const panelUnit = solar ? fieldUnit(ctx, "panel", ctx.colour) : undefined;
+  const patch: Spot[] = [];
+  let patchReach = 0;
+  if (panelUnit) {
+    const M = Math.max(1, Math.min(Math.round(20000 * ctx.detail), n * 40));
+    const raw = rowSpots(panelUnit, M).sort((a, b) => a.key - b.key);
+    raw.length = M;
+    let fieldMinZ = 0;
+    for (let i = 0; i < n; i++) fieldMinZ = Math.min(fieldMinZ, at[i * 3 + 2] as number);
+    let patchMaxZ = 0;
+    for (const sp of raw) patchMaxZ = Math.max(patchMaxZ, sp.z);
+    const oz = fieldMinZ - unit.size[1] - 40 - patchMaxZ;
+    for (const sp of raw) {
+      patch.push({ ...sp, z: sp.z + oz });
+      patchReach = Math.max(patchReach, Math.hypot(sp.x, sp.z + oz));
+    }
+  }
+
+  // --- The salt works beside the field -----------------------------------------------------------
+  // A desalination plant and the chain of evaporation pans its brine runs through, behind the
+  // field: each pan holds the brine a stage thicker than the last, and shows the colour salt works
+  // do at that stage, from the sea's blue-green through the pale crust of gypsum and the pink of
+  // salt-loving algae in the halite pans to the white of crystallising salt and the amber of the
+  // bittern left with the magnesium and potassium.
+  const PAN_COLOURS = ["#2f8f9a", "#78b49c", "#cdbf98", "#e39aa8", "#efebe2", "#a8783a"];
+  const panAt: { x: number; z: number }[] = [];
+  const PAN_W = Math.max(40, big * 7);
+  const PAN_D = PAN_W * 0.62;
+  let plantAt = { x: 0, z: 0 };
+  let panReach = 0;
+  if (pans) {
+    let fieldMinZ = 0;
+    for (let i = 0; i < n; i++) fieldMinZ = Math.min(fieldMinZ, at[i * 3 + 2] as number);
+    const z0 = fieldMinZ - unit.size[1] - 30 - PAN_D / 2;
+    // Two rows of three, the brine running along the near row and back along the far one.
+    for (let k = 0; k < PAN_COLOURS.length; k++) {
+      const row = k < 3 ? 0 : 1;
+      const col = row ? 5 - k : k;
+      panAt.push({ x: (col - 1) * (PAN_W + 8), z: z0 - row * (PAN_D + 8) });
+    }
+    plantAt = { x: -1 * (PAN_W + 8) - PAN_W * 0.5 - 40, z: z0 };
+    for (const pa of [...panAt, plantAt])
+      panReach = Math.max(panReach, Math.hypot(pa.x, pa.z) + PAN_W * 0.7);
+  }
+
   // --- Sky, light, ground ------------------------------------------------------------------------
-  const preset = grey ? GREY_SKY : (SKIES[terrainName] ?? (SKIES.desert as typeof GREY_SKY));
+  const preset = grey
+    ? GREY_SKY
+    : ((night ? SKIES.night : SKIES[terrainName]) ?? (SKIES.desert as typeof GREY_SKY));
   const sky = makeGroundSky(ctx, preset);
   scene.add(sky.mesh);
   const light = lightFromSky(ctx, sky);
@@ -338,8 +535,14 @@ const field: Kind = (ctx) => {
     reach * 1.15 + big * 3,
     pasture ? front(n) + 520 : 0,
     beside ? farmReach + 300 : 0,
+    solar ? patchReach + 60 : 0,
+    pans ? panReach + 60 : 0,
   );
-  const ground = makeTerrain(ctx, terrainName, sky, flat, { pasture, wither: grey ? 1 : 0 });
+  const ground = makeTerrain(ctx, terrainName, sky, flat, {
+    pasture,
+    rock: rockFields,
+    wither: grey ? 1 : 0,
+  });
   scene.add(ground.mesh);
   const skyEarth =
     terrainName === "regolith" ? makeSkyEarth(ctx, sky, azStart + Math.PI + 0.25, 0.07) : undefined;
@@ -353,17 +556,110 @@ const field: Kind = (ctx) => {
   const flatUnit = unitName === "panel" || unitName === "mirror" || unitName === "kelp";
   // Floating panels and kelp lines ride the swell; tanks and towers stand on the lagoon floor.
   const floats = wet && (unitName === "panel" || unitName === "kelp");
+  // Retrofitted copies stand from the start and batch copies come and go: their lights follow a
+  // power each copy is given every frame.
+  const powered = retrofit || batch;
   const looks = makeLooks(ctx, clock, {
     bob: floats ? 0.18 : undefined,
     grow: flatUnit ? "pop" : "print",
     height: unit.size[2],
-    fill: gauge ? { clock: fill, lo: 1, hi: 10.2 } : undefined,
+    fill: gauge ? { clock: fill, lo: 1, hi: 10.2, tide: solar } : undefined,
+    power: powered,
   });
+  const power = new Float32Array(n).fill(retrofit ? 0 : 1);
+  // Towers' trays: grow lights in the magenta of red and blue LEDs, each tray lit as the print lays
+  // it; or daylight from a collector on the roof, carried down light guides outside the walls.
+  const trayLook = trays
+    ? growMaterial(ctx, clock, {
+        grow: "print",
+        height: unit.size[2],
+        colour: "#2a1024",
+        emissive: "#ff4fd8",
+        emissiveIntensity: 2.2,
+        roughness: 0.5,
+        metalness: 0,
+      })
+    : piped
+      ? growMaterial(ctx, clock, {
+          grow: "print",
+          height: unit.size[2],
+          colour: "#3a3020",
+          emissive: "#ffe2a8",
+          emissiveIntensity: 2.4,
+          lights: true,
+          flicker: 0,
+          roughness: 0.5,
+          metalness: 0,
+        })
+      : undefined;
+  if (trayLook) {
+    for (const part of unit.parts) if (part.look === "glow") part.look = "trays";
+  }
+  if (piped) {
+    // The fan gives way to the collector: a glass dome on the roof, and four guides down the walls.
+    unit.parts = unit.parts.filter((part) => part.look !== "fan");
+    unit.parts.push(
+      { geo: s.ball(4.2, 0, 47, 0, 14, true), look: "glass" },
+      {
+        geo: s.merge(
+          [0, 1, 2, 3].map((k) =>
+            s.cyl(
+              0.38,
+              0.38,
+              44,
+              Math.cos(k * 1.5708 + 0.785) * 5.7,
+              24.5,
+              Math.sin(k * 1.5708 + 0.785) * 5.7,
+              8,
+            ),
+          ),
+        ),
+        look: "trays",
+      },
+    );
+  }
   if (gauge) {
     // A sight glass down the front of each tank, to one side of its lamp, showing how full it is.
     const glass = new T.CylinderGeometry(4.05, 4.05, 9.2, 3, 1, true, -0.62, 0.3);
     glass.translate(0, 5.6, 0);
     unit.parts.push({ geo: glass, look: "gauge" });
+  }
+  // At night each finished copy's yard is floodlit: a soft pool of warm light on the ground around
+  // it, added to whatever the ground shows, so the field reads as lit yards spreading over a dark
+  // plain.
+  const pool = night
+    ? growMaterial(ctx, clock, {
+        grow: flatUnit ? "pop" : "print",
+        height: unit.size[2],
+        colour: "#000000",
+        emissive: "#ffc98a",
+        emissiveMap: canvasTexture(ctx, 64, 64, (g) => {
+          const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+          r.addColorStop(0, "#ffffff");
+          r.addColorStop(0.55, "#9a9a9a");
+          r.addColorStop(1, "#000000");
+          g.fillStyle = r;
+          g.fillRect(0, 0, 64, 64);
+        }),
+        emissiveIntensity: 0.9,
+        lights: true,
+        flicker: 0,
+        buildGlow: 0,
+        transparent: true,
+        depthWrite: false,
+        roughness: 1,
+        metalness: 0,
+      })
+    : undefined;
+  if (pool) {
+    pool.blending = T.AdditiveBlending;
+    unit.parts.push({ geo: s.decal(unit.size[0] * 2.1, unit.size[1] * 2.8, 0.15), look: "pool" });
+  }
+  if (rockStrips) {
+    // A strip of crushed basalt under each panel's lower edge, where the rain it sheds runs off.
+    const strip = s.decal(unit.size[0] + 0.2, 0.9, 0.035);
+    strip.translate(0, 0, 1.2);
+    unit.parts.push({ geo: strip, look: "rock" });
   }
   const header = cz + 2;
   if (pour) {
@@ -392,7 +688,18 @@ const field: Kind = (ctx) => {
       m.toArray(aim, i * 16);
     }
   }
-  const copies = makeCrowd(ctx, parts, looks.looks, matrices, grow, seed, aim);
+  // Retrofitted copies all stand from the start; their fitting keeps the build's clock.
+  const shapeGrow = retrofit ? grow.map((g, k) => (k % 2 ? g : -1)) : grow;
+  const copies = makeCrowd(
+    ctx,
+    parts,
+    { ...looks.looks, ...(pool ? { pool } : {}), ...(trayLook ? { trays: trayLook } : {}) },
+    matrices,
+    shapeGrow,
+    seed,
+    aim,
+    powered ? power : undefined,
+  );
   scene.add(copies.group);
   const accent = new T.Color(ctx.colour);
   const cables =
@@ -416,6 +723,119 @@ const field: Kind = (ctx) => {
         )
       : undefined;
   if (cables) scene.add(cables.lines);
+
+  // Crews: at each copy going up (every one of the first few, then a share), a worker in
+  // high-visibility orange and two apprentices in the record's colour, standing at its front. They
+  // arrive as the copy is begun and leave as it is finished, so the crowd at work grows with the
+  // build front, and the workforce with the field.
+  const crew: { crowds: Crowd[]; mats: { dispose(): void }[] } = { crowds: [], mats: [] };
+  if (crews) {
+    const budget = Math.round(1200 * ctx.detail) + 150;
+    const early = Math.min(n, 30);
+    const stride = Math.max(1, Math.ceil((n - early) / Math.max(1, budget / 3 - early)));
+    const figures: [number[], number[]] = [[], []];
+    const ahead = unit.size[1] / 2 + 1.1;
+    for (let i = 1; i < n; i += i < early ? 1 : stride) {
+      const sp = spots[i] as Spot;
+      const g0 = grow[i * 2] as number;
+      const gl = grow[i * 2 + 1] as number;
+      for (const [ox, who] of [
+        [0, 0],
+        [-1.3, 1],
+        [1.3, 1],
+      ] as const) {
+        figures[who].push(
+          sp.x + ox + (rand() - 0.5) * 0.5,
+          sp.z + ahead + (rand() - 0.5) * 0.6,
+          Math.PI + (rand() - 0.5) * 0.8,
+          g0 - gl * 0.05,
+          gl * 1.05,
+        );
+      }
+    }
+    const legs = s.box(0.36, 0.85, 0.22, 0, 0.43, 0);
+    const torso = s.box(0.48, 0.62, 0.28, 0, 1.16, 0);
+    const hat = s.ball(0.14, 0, 1.62, 0, 8);
+    const visit = { grow: "visit" as const, buildGlow: 0, roughness: 0.7, metalness: 0 };
+    const trousers = growMaterial(ctx, clock, { ...visit, colour: "#2a3040" });
+    const kit = [
+      {
+        vest: growMaterial(ctx, clock, {
+          ...visit,
+          colour: "#ff7a1a",
+          emissive: "#ff6a10",
+          emissiveIntensity: 0.4,
+        }),
+        hat: growMaterial(ctx, clock, { ...visit, colour: "#ffd23a" }),
+      },
+      {
+        vest: growMaterial(ctx, clock, {
+          ...visit,
+          colour: ctx.colour,
+          emissive: ctx.colour,
+          emissiveIntensity: 0.4,
+        }),
+        hat: growMaterial(ctx, clock, { ...visit, colour: "#f4f4f0" }),
+      },
+    ];
+    crew.mats.push(trousers, ...kit.flatMap((k) => [k.vest, k.hat]));
+    for (const who of [0, 1] as const) {
+      const f = figures[who];
+      const count = f.length / 5;
+      const fm = new Float32Array(count * 16);
+      const fg = new Float32Array(count * 2);
+      const fs = new Float32Array(count);
+      for (let k = 0; k < count; k++) {
+        q.setFromAxisAngle(upY, f[k * 5 + 2] as number);
+        m.compose(v.set(f[k * 5] as number, 0, f[k * 5 + 1] as number), q, one);
+        m.toArray(fm, k * 16);
+        fg[k * 2] = f[k * 5 + 3] as number;
+        fg[k * 2 + 1] = f[k * 5 + 4] as number;
+        fs[k] = rand();
+      }
+      const looksFor = kit[who] as (typeof kit)[number];
+      const people = makeCrowd(
+        ctx,
+        [
+          { geo: legs, look: "legs" },
+          { geo: torso, look: "vest" },
+          { geo: hat, look: "hat" },
+        ],
+        { legs: trousers, vest: looksFor.vest, hat: looksFor.hat },
+        fm,
+        fg,
+        fs,
+      );
+      scene.add(people.group);
+      crew.crowds.push(people);
+    }
+    // makeCrowd keeps its own copies of the geometry.
+    legs.dispose();
+    torso.dispose();
+    hat.dispose();
+  }
+
+  // The solar field's panels, popped out as they are made.
+  let panels: { crowd: Crowd; looks: ReturnType<typeof makeLooks> } | undefined;
+  if (panelUnit) {
+    const M = patch.length;
+    const pm = new Float32Array(M * 16);
+    const pg = new Float32Array(M * 2);
+    const ps = new Float32Array(M);
+    for (let j = 0; j < M; j++) {
+      const sp = patch[j] as Spot;
+      m.makeTranslation(sp.x, 0, sp.z);
+      m.toArray(pm, j * 16);
+      const t = (j * n) / M;
+      pg[j * 2] = j ? t / n : 0;
+      pg[j * 2 + 1] = j ? (0.15 * t + 1) / n : 0.5 / n;
+      ps[j] = rand();
+    }
+    const pLooks = makeLooks(ctx, clock, { grow: "pop", height: panelUnit.size[2] });
+    const pCrowd = makeCrowd(ctx, panelUnit.parts, pLooks.looks, pm, pg, ps);
+    scene.add(pCrowd.group);
+    panels = { crowd: pCrowd, looks: pLooks };
+  }
 
   // Deliveries: while a copy goes up, parts arc in to it from the road at its block's corner (in a
   // ring, from the centre it gathers round), so the build front is busy rather than copies simply
@@ -707,6 +1127,282 @@ const field: Kind = (ctx) => {
     scene.add(herd);
   }
 
+  // --- Smoke and gas -------------------------------------------------------------------------------
+  // Retrofitted copies vent until they are fitted: methane is invisible, so it is drawn as the faint
+  // plume a gas-imaging camera shows. Furnaces smoke until they go cold.
+  const downwind = new T.Vector3(0.8, 0, -0.6).normalize();
+  const plumes: Puffs[] = [];
+  if (retrofit) {
+    const per = Math.max(1, Math.min(4, Math.floor((2400 * ctx.detail + 300) / n)));
+    const vent = unitName === "farm" ? [0, 10.4, 0] : [0, unit.size[2] * 0.9, 0];
+    const src: PuffSource[] = [];
+    for (let i = 0; i < n; i++) {
+      const g0 = grow[i * 2] as number;
+      const gl = grow[i * 2 + 1] as number;
+      src.push({
+        x: (at[i * 3] as number) + (vent[0] as number),
+        y: vent[1] as number,
+        z: (at[i * 3 + 2] as number) + (vent[2] as number),
+        until: g0 + gl,
+        fade: gl * 0.8,
+      });
+    }
+    plumes.push(
+      makePuffs(ctx, src, {
+        per,
+        colour: "#c4ccd6",
+        opacity: 0.2,
+        rise: unit.size[2] * 1.6,
+        drift: unit.size[0] * 1.2,
+        size: unit.size[0] * 0.14,
+        life: 9,
+        wind: downwind,
+      }),
+    );
+  }
+
+  // --- Blast furnaces where the field will go ----------------------------------------------------
+  // A few furnaces on sites the field will reach, each with its stoves, cast house and stack. Each
+  // goes cold (its taphole dark, its smoke dying) as the field comes near, and is taken down before
+  // the copies around it go up.
+  const furnaces: {
+    meshes: InstanceType<typeof T.InstancedMesh>[];
+    mats: { dispose(): void }[];
+    geos: { dispose(): void }[];
+    at: { x: number; z: number; cold: number; down: number }[];
+  } = { meshes: [], mats: [], geos: [], at: [] };
+  if (furnace) {
+    const per = unit.layout === "rows" ? unit.block[0] * unit.block[1] : 8;
+    const F = Math.max(3, Math.min(14, Math.round(n / 18)));
+    for (let f = 0; f < F; f++) {
+      const i = Math.min(n - 1, Math.round(3 * per + (n - 3 * per) * ((f + 0.5) / F) ** 1.4));
+      if (i < 3 * per) continue;
+      const sp = spots[i] as Spot;
+      // Cold a while before the front arrives, down before the first copy beside it rises.
+      const down = Math.max(2, Math.min(i * 0.85, i - per * 1.5));
+      furnaces.at.push({ x: sp.x, z: sp.z, cold: down * 0.75, down });
+    }
+    const rust = new T.MeshStandardMaterial({ color: "#5a3326", roughness: 0.8, metalness: 0.3 });
+    const stoneGrey = new T.MeshStandardMaterial({
+      color: "#7d7872",
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    const tap = new T.MeshStandardMaterial({
+      color: "#2a1008",
+      emissive: "#ff7a1a",
+      emissiveIntensity: 3,
+    });
+    const rustGeo = s.merge([
+      s.cyl(5, 7, 30, 0, 15, 0, 16),
+      s.cyl(2.6, 5, 6, 0, 33, 0, 12),
+      s.box(1.5, 12, 1.5, 4, 40, 0),
+      s.box(13, 1.5, 1.5, -2.5, 46, 0),
+      s.box(20, 10, 14, 0, 5, 14),
+    ]);
+    const stoveGeo = s.merge([
+      ...[-10, 0, 10].flatMap((z) => [
+        s.cyl(4, 4, 32, -17, 16, z, 14),
+        s.ball(4, -17, 32, z, 10, true),
+      ]),
+      s.cyl(1.8, 2.4, 70, 14, 35, -8, 12),
+    ]);
+    const tapGeo = s.box(2.4, 1.6, 0.6, 0, 1.6, 21.2);
+    furnaces.mats.push(rust, stoneGrey, tap);
+    furnaces.geos.push(rustGeo, stoveGeo, tapGeo);
+    for (const [geo, mat] of [
+      [rustGeo, rust],
+      [stoveGeo, stoneGrey],
+      [tapGeo, tap],
+    ] as const) {
+      const mesh = new T.InstancedMesh(geo, mat, Math.max(1, furnaces.at.length));
+      mesh.count = furnaces.at.length;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      furnaces.meshes.push(mesh);
+    }
+    plumes.push(
+      makePuffs(
+        ctx,
+        furnaces.at.map((fa) => ({
+          x: fa.x + 14,
+          y: 70,
+          z: fa.z - 8,
+          until: fa.cold / n,
+          fade: (fa.cold * 0.3) / n,
+        })),
+        {
+          per: 10,
+          colour: "#6b625a",
+          opacity: 0.4,
+          rise: 60,
+          drift: 90,
+          size: 5,
+          life: 12,
+          wind: downwind,
+        },
+      ),
+    );
+  }
+  for (const pl of plumes) scene.add(pl.mesh);
+  /** Sets each furnace's height: whole until it goes cold, then lowered to the ground. */
+  const placeFurnaces = (k: number) => {
+    const [body, stoves, tapMesh] = furnaces.meshes;
+    furnaces.at.forEach((fa, j) => {
+      const h = 1 - ramp(k, fa.cold, fa.down);
+      const lit = 1 - ramp(k, fa.cold * 0.8, fa.cold);
+      for (const [mesh, sc] of [
+        [body, h],
+        [stoves, h],
+        [tapMesh, h * lit],
+      ] as const) {
+        if (!mesh) continue;
+        m.compose(v.set(fa.x, 0, fa.z), q.identity(), new T.Vector3(1, Math.max(1e-3, sc), 1));
+        if (sc < 1e-3) m.makeScale(0, 0, 0);
+        mesh.setMatrixAt(j, m);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    });
+  };
+
+  // --- The salt works -----------------------------------------------------------------------------
+  // The pans fill one after another early in the story, each from dry ground to its brine; the
+  // brine runs from the plant along the chain and on to the settling tanks.
+  const works: {
+    water?: InstanceType<typeof T.InstancedMesh>;
+    flow?: Flow;
+    disposables: { dispose(): void }[];
+  } = { disposables: [] };
+  const dryGround = new T.Color("#b49c76");
+  const panColour = PAN_COLOURS.map((c) => new T.Color(c));
+  const panFill = (p: number, k: number) => ramp(p, 0.06 + 0.07 * k, 0.16 + 0.07 * k);
+  if (pans) {
+    const waterGeo = new T.PlaneGeometry(PAN_W - 3, PAN_D - 3);
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMat = new T.MeshStandardMaterial({
+      color: "#ffffff",
+      roughness: 0.2,
+      metalness: 0.05,
+    });
+    const water = new T.InstancedMesh(waterGeo, waterMat, panAt.length);
+    water.frustumCulled = false;
+    panAt.forEach((pa, k) => {
+      m.makeTranslation(pa.x, 0.3, pa.z);
+      water.setMatrixAt(k, m);
+      water.setColorAt(k, dryGround);
+    });
+    scene.add(water);
+    const bermGeo = s.merge(
+      panAt.flatMap((pa) => [
+        s.box(PAN_W, 0.9, 1.6, pa.x, 0.45, pa.z - PAN_D / 2),
+        s.box(PAN_W, 0.9, 1.6, pa.x, 0.45, pa.z + PAN_D / 2),
+        s.box(1.6, 0.9, PAN_D, pa.x - PAN_W / 2, 0.45, pa.z),
+        s.box(1.6, 0.9, PAN_D, pa.x + PAN_W / 2, 0.45, pa.z),
+      ]),
+    );
+    const bermMat = new T.MeshStandardMaterial({ color: "#9c8462", roughness: 0.95, metalness: 0 });
+    scene.add(new T.Mesh(bermGeo, bermMat));
+    // The plant: a long hall of membrane racks with its intake and brine outfall pipes.
+    const L = PAN_W * 0.9;
+    const plantGeo = s.merge([
+      s.box(L, 9, L * 0.4, plantAt.x, 4.5, plantAt.z),
+      s.box(L * 0.9, 1.2, L * 0.42, plantAt.x, 7, plantAt.z),
+      s.cyl(
+        2.2,
+        2.2,
+        L * 0.5,
+        plantAt.x - L * 0.3,
+        3,
+        plantAt.z + L * 0.32,
+        10,
+        false,
+        Math.PI / 2,
+      ),
+    ]);
+    const plantMat = new T.MeshStandardMaterial({
+      color: "#d9dde0",
+      roughness: 0.6,
+      metalness: 0.2,
+    });
+    const bandGeo = s.box(L + 0.3, 1, L * 0.4 + 0.3, plantAt.x, 5.6, plantAt.z);
+    const bandMat = new T.MeshStandardMaterial({
+      color: "#101418",
+      emissive: ctx.colour,
+      emissiveIntensity: 1.6,
+    });
+    scene.add(new T.Mesh(plantGeo, plantMat), new T.Mesh(bandGeo, bandMat));
+    // The brine's path: out of the plant, through each pan in turn, and into the field.
+    const path = [
+      { x: plantAt.x + L / 2, z: plantAt.z },
+      ...panAt,
+      { x: 0, z: (at[2] as number) - unit.size[1] },
+    ];
+    const ff = {
+      from: [] as number[],
+      to: [] as number[],
+      flow: [] as number[],
+      win: [] as number[],
+    };
+    const col: number[] = [];
+    for (let k = 0; k + 1 < path.length; k++) {
+      const a = path[k] as { x: number; z: number };
+      const b = path[k + 1] as { x: number; z: number };
+      const c = panColour[Math.min(panColour.length - 1, Math.max(0, k - 1))] as typeof dryGround;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const beads = Math.max(4, Math.round((len / 6) * Math.sqrt(ctx.detail)));
+      const start = k ? 0.16 + 0.07 * (k - 1) : 0.06;
+      for (let j = 0; j < beads; j++) {
+        ff.from.push(a.x, 1.2, a.z);
+        ff.to.push(b.x, 1.2, b.z);
+        ff.flow.push(len * 0.03, (j + rand() * 0.5) / beads, 1, 1.2);
+        ff.win.push(start, 9);
+        col.push(c.r * 1.4, c.g * 1.4, c.b * 1.4);
+      }
+    }
+    const brine = makeFlow(
+      ctx,
+      {
+        from: new Float32Array(ff.from),
+        to: new Float32Array(ff.to),
+        flow: new Float32Array(ff.flow),
+        window: new Float32Array(ff.win),
+        colour: new Float32Array(col),
+      },
+      { rate: 0.04, min: 1.2, max: 10, fade: 0.05 },
+    );
+    scene.add(brine.points);
+    works.water = water;
+    works.flow = brine;
+    works.disposables.push(
+      waterGeo,
+      waterMat,
+      bermGeo,
+      bermMat,
+      plantGeo,
+      plantMat,
+      bandGeo,
+      bandMat,
+      brine,
+    );
+  }
+  /** Fills the pans as the story reaches them. */
+  const fillPans = (p: number) => {
+    if (!works.water) return;
+    const c = new T.Color();
+    panAt.forEach((pa, k) => {
+      const f = panFill(p, k);
+      c.copy(dryGround).lerp(panColour[k] as typeof dryGround, f);
+      works.water?.setColorAt(k, c);
+      m.makeTranslation(pa.x, 0.12 + 0.28 * f, pa.z);
+      works.water?.setMatrixAt(k, m);
+    });
+    if (works.water.instanceColor) works.water.instanceColor.needsUpdate = true;
+    works.water.instanceMatrix.needsUpdate = true;
+  };
+
+  // A batch copy's lamp follows its batch: the lights' base colours, scaled each frame.
+  const lampBase = (glows.points.geometry.getAttribute("aColour").array as Float32Array).slice();
+
   // What a field gathers into: a tower whose receiver burns with the heliostats' light, or the
   // small power kit at the heart of a village.
   const extras: { geo: { dispose(): void }; mat: { dispose(): void } }[] = [];
@@ -828,11 +1524,85 @@ const field: Kind = (ctx) => {
       radius: mix(a.radius, b.radius, t),
     };
   };
+  // The framing, averaged over a window of progress. Early on the crowd widens in lurches (the
+  // third and fourth copies start the next block across the road), and a camera that followed
+  // each would pull back in one rush. Averaged over up to 0.12 either side, the pull-back is spread
+  // over the steps around it; the window narrows to nothing at both ends, so the first and last
+  // frames are exactly the crowd's.
+  const TABLE = 240;
+  const framed = Array.from({ length: TABLE + 1 }, (_, i) =>
+    pairs(Math.min(n, standing(i / TABLE))),
+  );
+  const framedAt = (p: number) => {
+    const f = Math.min(TABLE, Math.max(0, p * TABLE));
+    const i = Math.min(TABLE - 1, Math.floor(f));
+    const a = framed[i] as ReturnType<typeof pairs>;
+    const b = framed[i + 1] as ReturnType<typeof pairs>;
+    const t = f - i;
+    return { x: mix(a.x, b.x, t), z: mix(a.z, b.z, t), radius: mix(a.radius, b.radius, t) };
+  };
+  const SPAN = 0.12;
+  const TAPS = 16;
+  const smoothFrame = (p: number) => {
+    const h = Math.min(SPAN, p, 1 - p);
+    if (h <= 0) return framedAt(Math.min(1, Math.max(0, p)));
+    let x = 0;
+    let z = 0;
+    let radius = 0;
+    let sum = 0;
+    // A triangular window: the nearest steps count most.
+    for (let q = -TAPS; q <= TAPS; q++) {
+      const w = 1 - Math.abs(q) / (TAPS + 1);
+      const f = framedAt(p + (h * q) / TAPS);
+      x += w * f.x;
+      z += w * f.z;
+      radius += w * f.radius;
+      sum += w;
+    }
+    return { x: x / sum, z: z / sum, radius: radius / sum };
+  };
   // Beside a wind farm the camera stays lower, so the turbines behind the field stand whole in
   // the frame at the end rather than running out of its top.
   const elEnd = beside ? 0.36 : 0.6;
+  // Beside a solar field the camera widens, late in the story, to take in the panels too: the
+  // field and its panels together, in the order they go up.
+  const aside: { x: number; z: number }[] = patch.length
+    ? patch
+    : panAt.flatMap((pa) => [
+        { x: pa.x - PAN_W / 2, z: pa.z - PAN_D / 2 },
+        { x: pa.x + PAN_W / 2, z: pa.z + PAN_D / 2 },
+      ]);
+  if (pans) aside.push(plantAt);
+  const union = (() => {
+    if (!aside.length) return undefined;
+    const M = aside.length;
+    const both = new Float32Array((n + M) * 3);
+    let a = 0;
+    let b = 0;
+    for (let k = 0; k < n + M; k++) {
+      const takeField = b >= M || (a < n && a / n <= b / M);
+      if (takeField) {
+        both[k * 3] = at[a * 3] as number;
+        both[k * 3 + 2] = at[a * 3 + 2] as number;
+        a++;
+      } else {
+        both[k * 3] = (aside[b] as { x: number }).x;
+        both[k * 3 + 2] = (aside[b] as { z: number }).z;
+        b++;
+      }
+    }
+    return { frame: crowd(both), M };
+  })();
   const pose = (p: number): View => {
-    const c = pairs(Math.min(n, standing(p)));
+    const c = smoothFrame(p);
+    if (union) {
+      const share = Math.min(1, standing(p) / n);
+      const u = union.frame(Math.max(1, Math.min(n + union.M, share * (n + union.M))));
+      const t = ramp(p, 0.3, 0.9);
+      c.x = mix(c.x, u.centre[0], t);
+      c.z = mix(c.z, u.centre[2], t);
+      c.radius = mix(c.radius, u.radius, t);
+    }
     const R = Math.max(big * 0.6, c.radius * 1.5 + big * 0.5);
     const d = Math.max(big * 2.4, R * 2.6);
     const el = mix(0.24, elEnd, ramp(p, 0, 0.95) ** 0.8);
@@ -898,15 +1668,50 @@ const field: Kind = (ctx) => {
         farm.power.uniforms.uClock.value = standing(p) / n;
         farm.power.update(rotor.value);
       }
-      if (herd && (p !== lastP || time !== lastTime)) {
-        if (p !== lastP) {
-          const k = Math.min(n, standing(p));
-          const f = frame(k);
-          siteX = f.centre[0];
-          siteZ = f.centre[2];
-          siteR = front(k);
-          ground.site(siteX, siteZ, siteR);
+      if ((pasture || rockFields) && p !== lastP) {
+        const k = Math.min(n, standing(p));
+        const f = frame(k);
+        siteX = f.centre[0];
+        siteZ = f.centre[2];
+        siteR = front(k);
+        ground.site(siteX, siteZ, siteR);
+      }
+      // A store beside a solar field fills through the day and empties through the night, a day
+      // passing every minute and a half.
+      if (solar) fill.value = time / 90;
+      const u = standing(p) / n;
+      if (retrofit && p !== lastP) {
+        // Each copy's capture comes on as it is fitted.
+        for (let i = 0; i < n; i++) {
+          const g0 = grow[i * 2] as number;
+          const gl = grow[i * 2 + 1] as number;
+          power[i] = ramp(u, g0 + gl * 0.6, g0 + gl * 1.4);
         }
+        if (copies.power) copies.power.needsUpdate = true;
+      }
+      if (batch && time !== lastTime) {
+        // Each copy runs its batches on its own cycle, lit while one runs and dark between.
+        const aCol = glows.points.geometry.getAttribute("aColour");
+        const lc = aCol.array as Float32Array;
+        const per = lights.length;
+        for (let i = 0; i < n; i++) {
+          const ph = (((time / 26 + (seed[i] as number)) % 1) + 1) % 1;
+          const w = 0.05 + 0.95 * ramp(ph, 0, 0.05) * (1 - ramp(ph, 0.62, 0.68));
+          power[i] = w;
+          for (let k = i * per; k < (i + 1) * per; k++)
+            for (let c = 0; c < 3; c++) lc[k * 3 + c] = (lampBase[k * 3 + c] as number) * w;
+        }
+        if (copies.power) copies.power.needsUpdate = true;
+        aCol.needsUpdate = true;
+      }
+      if (furnace && p !== lastP) placeFurnaces(standing(p));
+      if (pans && p !== lastP) fillPans(p);
+      if (works.flow) {
+        works.flow.uniforms.uClock.value = p;
+        works.flow.update(time, px);
+      }
+      for (const pl of plumes) pl.update(time, u);
+      if (herd && (p !== lastP || time !== lastTime)) {
         for (let i = 0; i < cows; i++) {
           const c = cowDir[i * 2] as number;
           const sn = cowDir[i * 2 + 1] as number;
@@ -939,6 +1744,8 @@ const field: Kind = (ctx) => {
       copies.dispose();
       for (const part of unit.parts) part.geo.dispose();
       looks.dispose();
+      pool?.emissiveMap?.dispose();
+      pool?.dispose();
       glows.dispose();
       delivery.dispose();
       product?.dispose();
@@ -950,6 +1757,18 @@ const field: Kind = (ctx) => {
         farm.looks.dispose();
         farm.glows.dispose();
         farm.power.dispose();
+      }
+      for (const c of crew.crowds) c.dispose();
+      for (const pl of plumes) pl.dispose();
+      for (const mesh of furnaces.meshes) mesh.dispose();
+      for (const x of [...furnaces.mats, ...furnaces.geos, ...works.disposables]) x.dispose();
+      works.water?.dispose();
+      trayLook?.dispose();
+      for (const mat of crew.mats) mat.dispose();
+      if (panels) {
+        panels.crowd.dispose();
+        for (const part of panelUnit?.parts ?? []) part.geo.dispose();
+        panels.looks.dispose();
       }
       if (herd) {
         herd.geometry.dispose();

@@ -46,4 +46,4 @@ inventions: [the-governor]
 scene:
   kind: compute
   focus: A data centre where every rack's output passes a checkpoint before it reaches the world.
-  params: { kind: datacentre, racks: 600, radiators: 0.2 }
+  params: { kind: datacentre, racks: 600, radiators: 0.2, checkpoint: true }

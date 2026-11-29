@@ -5,6 +5,7 @@
  * rising through it, ions streaming upward as it fills. The fleet is a storage hall.
  */
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL } from "../glsl.ts";
+import cooker from "./cooker.ts";
 import { type Kit, LOCAL, type Model, ramp } from "./kit.ts";
 
 const N = 12;
@@ -15,6 +16,8 @@ const CD = 1.5;
 const BASE = 0.14;
 
 export default function battery(kit: Kit): Model {
+  // The Evening Pot stores heat, not charge: a kitchen with its heat store, in place of the module.
+  if (kit.act === "cooker") return cooker(kit);
   const { T, m } = kit;
   const root = new T.Group();
   const x0 = (-(N - 1) * PITCH) / 2;

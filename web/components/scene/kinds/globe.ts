@@ -13,7 +13,14 @@
  * - desal: plants on desert coasts, their water piped inland to farms that turn green;
  * - ships: ships on the main sea lanes, their smoky wakes giving way to clean ones;
  * - heat: the heat each city releases, a glow from deep red to white, with flux towers marked;
- * - look: the region the story starts on.
+ * - veil: a thin bright veil high in the air, spreading from the region round the latitudes and
+ *   then toward the poles, brightest where sunlight glances through it near the limb;
+ * - sites: archive (a vault in the Arctic ice, its copies drawn out to sites round the world and
+ *   one beamed off toward the Moon) or dawn (three desert data centres a third of the world apart,
+ *   each lighting as dawn reaches it and dimming at dusk, while the Earth turns once under a
+ *   camera held to the Sun);
+ * - look: the region the story starts on (villages: central Africa at night, where most of the
+ *   new lights arrive).
  *
  * Units are Earth radii. Earth turns slowly and the camera rides with it, so the region stays in
  * view while day and night sweep across it. Records that share a look still differ: a seed made
@@ -37,9 +44,11 @@ import {
 } from "../lib/space/kit.ts";
 import { makeDots } from "../lib/space/points.ts";
 import { makeRibbons, type Ribbons } from "../lib/space/ribbons.ts";
+import { makeFlow, makeGlows, makeLinks } from "../lib/systems/glow.ts";
+import { makeClock } from "../lib/systems/grow.ts";
 import type { Kind, KindContext, View } from "../types.ts";
 
-type Look = "deserts" | "oceans" | "cities" | "poles" | "forests" | "farms" | "coasts";
+type Look = "deserts" | "oceans" | "cities" | "poles" | "forests" | "farms" | "coasts" | "villages";
 const LOOKS: readonly Look[] = [
   "deserts",
   "oceans",
@@ -48,6 +57,7 @@ const LOOKS: readonly Look[] = [
   "forests",
   "farms",
   "coasts",
+  "villages",
 ];
 
 /** Each region: longitude, latitude, and how far round the Sun sits from it (degrees; 0 noon). */
@@ -59,6 +69,7 @@ const REGION: Record<Look, [number, number, number]> = {
   forests: [-60, -6, 35],
   farms: [-92, 40, 45],
   coasts: [42, 18, 45],
+  villages: [22, 3, 140],
 };
 
 /** Grid hubs (longitude, latitude): the sunny deserts and the cities they serve. */
@@ -506,6 +517,47 @@ void main() {
 }`;
 
 /**
+ * The veil: a thin shell just above the air, lit only by day. It spreads from where it is released,
+ * quickly round the latitudes and slowly toward the poles, as winds carry the high air. Small
+ * particles scatter light mostly forward and the path through a shell is longest at the edge of
+ * the disk, so it shows most at the limb and where sunlight glances through it toward the camera.
+ */
+const VEIL_FRAG = /* glsl */ `
+${FRAG_HEAD}
+uniform vec3 uSun;
+uniform vec3 uCam;
+uniform vec3 uHere;
+uniform float uVeil;
+uniform float uTime;
+varying vec3 vN;
+varying vec3 vObj;
+varying vec3 vWorld;
+${NOISE}
+void main() {
+  vec3 N = normalize(vN);
+  vec3 L = normalize(uSun);
+  vec3 V = normalize(uCam - vWorld);
+  float day = smoothstep(-0.1, 0.3, dot(N, L));
+  float dLat = asin(clamp(vObj.y, -1.0, 1.0)) - asin(clamp(uHere.y, -1.0, 1.0));
+  vec2 a = normalize(vObj.xz + 1e-5);
+  vec2 b = normalize(uHere.xz + 1e-5);
+  float dLon = acos(clamp(dot(a, b), -1.0, 1.0));
+  float reach = mix(0.2, 4.2, uVeil);
+  float cover = 1.0 - smoothstep(reach * 0.55, reach, length(vec2(dLat * 2.4, dLon * 0.42)));
+  // Thin and uneven, drawn out in streaks along the latitudes.
+  float n = fbm(vec3(vObj.x * 2.5 + uTime * 0.004, vObj.y * 11.0, vObj.z * 2.5));
+  float thick = cover * clamp(0.35 + 1.1 * n, 0.0, 1.4) * smoothstep(0.0, 0.25, uVeil);
+  float limb = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.2);
+  float glance = pow(clamp(dot(-L, V) * 0.5 + 0.5, 0.0, 1.0), 6.0);
+  float light = day * (0.6 + 1.3 * limb + 1.6 * glance);
+  vec3 c = vec3(0.82, 0.9, 1.0) * thick * light * 0.22;
+  float a2 = clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0);
+  if (a2 < 0.002) discard;
+  gl_FragColor = vec4(c, a2);
+  ${FRAG_TAIL}
+}`;
+
+/**
  * Lines that draw themselves from their start over a window of a ribbon set's share, rather than
  * fading in whole: the points past each line's tip are folded onto the tip, where they draw
  * nothing. Lines are only rewritten when their drawn share changes.
@@ -560,7 +612,26 @@ function alongRoute(T: typeof THREE, route: [number, number][]): THREE.Vector3[]
 }
 
 /** Params that add a layer: left out of the seed, so adding one does not move a record's view. */
-const LAYERS = ["reefs", "desal", "ships", "heat"];
+const LAYERS = ["reefs", "desal", "ships", "heat", "veil", "sites"];
+
+const SITES = ["none", "archive", "dawn"] as const;
+/** The Arctic vault, on Svalbard, and the sites its copies go to: longitude, latitude. */
+const VAULT: [number, number] = [15.6, 78.2];
+const COPIES: [number, number][] = [
+  [-75.7, 45.4],
+  [-3.7, 40.4],
+  [77.2, 28.6],
+  [139.7, 35.7],
+  [-47.9, -15.8],
+  [28.2, -25.7],
+  [149.1, -35.3],
+];
+/** Three desert data centres about a third of the world apart: Sahara, Mojave, central Australia. */
+const DESERT_DC: [number, number][] = [
+  [10, 27],
+  [-116, 35],
+  [128, -27],
+];
 
 /** A number from the record: its params and its story's words. */
 function recordSeed(ctx: KindContext): number {
@@ -594,12 +665,16 @@ const globe: Kind = (ctx) => {
   const desal = share(ctx, "desal", 0);
   const ships = share(ctx, "ships", 0);
   const heat = share(ctx, "heat", 0);
+  const veil = share(ctx, "veil", 0);
+  const marked = choice(ctx, "sites", SITES, "none");
   const own = rng(recordSeed(ctx));
   const [lon0, lat0, sun0] = REGION[look];
   // Within a few degrees of the look's region, so the opening still shows what the look names.
   const lon = lon0 + (own() - 0.5) * 10;
   const lat = lat0 + (own() - 0.5) * 6;
-  const sunAngle = sun0 + (own() - 0.5) * 20;
+  const sunJitter = (own() - 0.5) * 20;
+  // Dawn opens with the region just before sunrise, the Sun 100 degrees to its east.
+  const sunAngle = marked === "dawn" ? 100 : sun0 + sunJitter;
   const swing = own() < 0.5 ? -1 : 1;
   const accent = ctx.colour;
 
@@ -808,6 +883,27 @@ const globe: Kind = (ctx) => {
   const heatMesh = new T.Mesh(heatGeo, heatMat);
   heatMesh.visible = heat > 0;
   spin.add(heatMesh);
+
+  // The veil, released over the region first.
+  const veilGeo = new T.SphereGeometry(1.008, seg, seg / 2);
+  const veilU = {
+    uSun: earth.uniforms.uSun,
+    uCam: earth.uniforms.uCam,
+    uHere: { value: ll(T, lon, lat) },
+    uVeil: { value: 0 },
+    uTime: { value: 0 },
+  };
+  const veilMat = new T.ShaderMaterial({
+    vertexShader: OVERLAY_VERT,
+    fragmentShader: VEIL_FRAG,
+    uniforms: veilU,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  });
+  const veilMesh = new T.Mesh(veilGeo, veilMat);
+  veilMesh.visible = veil > 0;
+  spin.add(veilMesh);
   const towerPos: number[] = [];
   const towerBorn: number[] = [];
   for (const [cLon, cLat] of CITIES) {
@@ -959,7 +1055,7 @@ const globe: Kind = (ctx) => {
 
   // The first unit, marked: a ring in the record's colour on the region, fading as the change spreads.
   const markPts = [];
-  const markC = ll(T, lon, lat);
+  const markC = marked === "archive" ? ll(T, VAULT[0], VAULT[1]) : ll(T, lon, lat);
   const e1 = new T.Vector3(0, 1, 0).cross(markC).normalize();
   const e2 = markC.clone().cross(e1).normalize();
   for (let i = 0; i <= 64; i++) {
@@ -981,6 +1077,217 @@ const globe: Kind = (ctx) => {
     base: 0.9,
   });
   spin.add(mark.mesh);
+
+  // --- Sites ------------------------------------------------------------------------------------
+  const siteClock = makeClock(ctx);
+  const siteParts: {
+    update(time: number, px: number, p: number): void;
+    dispose(): void;
+  }[] = [];
+  /** Dawn: the Earth turns once over the story, under a camera held to the Sun. */
+  const turnOnce = (p: number) => (marked === "dawn" ? Math.PI * 2 * ramp(p, 0, 1) : 0);
+  const axisW = new T.Vector3(0, 1, 0).applyQuaternion(tiltQ);
+  const white = lin(ctx, "#ffffff");
+  const tint = lin(ctx, accent);
+  if (marked === "archive") {
+    const vault = ll(T, VAULT[0], VAULT[1], 1.003);
+    const dests = COPIES.map(([a, b]) => ll(T, a, b, 1.003)).sort(
+      (x, y) => x.angleTo(vault) - y.angleTo(vault),
+    );
+    // The Moon lies near the ecliptic, so the copy beamed to it leaves the pole sideways, out of
+    // the frame.
+    const moon = ll(T, VAULT[0] + 75, 12, 3.2);
+    const ends = [...dests, moon];
+    const when = (i: number) => (i < dests.length ? 0.22 + (0.5 * i) / dests.length : 0.8);
+    const copies = makeLinks(
+      ctx,
+      {
+        from: new Float32Array(ends.flatMap(() => vault.toArray())),
+        to: new Float32Array(ends.flatMap((e) => e.toArray())),
+        link: new Float32Array(
+          ends.flatMap((e, i) => [
+            i < dests.length ? 0.04 + 0.16 * e.distanceTo(vault) : 0,
+            (i * 0.37) % 1,
+            1,
+          ]),
+        ),
+        born: new Float32Array(ends.flatMap((_, i) => [when(i), i < dests.length ? 0.06 : 0.1])),
+        segments: ends.map(() => 40),
+      },
+      {
+        line: tint.clone().multiplyScalar(0.55),
+        pulse: white.clone().lerp(tint, 0.3).multiplyScalar(1.6),
+        pulses: 0.6,
+        speed: 0.4,
+        gain: 0.9,
+        flash: 0.9,
+        sphere: true,
+      },
+    );
+    const at = [vault, ...dests];
+    const lights = makeGlows(ctx, siteClock, {
+      position: new Float32Array(at.flatMap((v) => v.toArray())),
+      grow: new Float32Array(
+        at.flatMap((_, i) => (i === 0 ? [0, 0.04] : [when(i - 1) + 0.06, 0.03])),
+      ),
+      colour: white.clone().lerp(tint, 0.35).multiplyScalar(1.8),
+      size: 0.012,
+      scale: new Float32Array(at.map((_, i) => (i === 0 ? 2.6 : 1.4))),
+      min: 2.5,
+      max: 26,
+      twinkle: 0.2,
+      flare: 0.9,
+    });
+    // Packets: the copy itself, flowing out along each line once it is drawn.
+    const pk = ends.flatMap((e, i) => [0, 1, 2].map((j) => ({ e, i, j })));
+    const packets = makeFlow(
+      ctx,
+      {
+        from: new Float32Array(pk.flatMap(() => vault.toArray())),
+        to: new Float32Array(pk.flatMap(({ e }) => e.toArray())),
+        flow: new Float32Array(
+          pk.flatMap(({ e, i, j }) => [
+            i < dests.length ? 0.04 + 0.16 * e.distanceTo(vault) : 0,
+            j / 3 + i * 0.11,
+            1,
+            0.012,
+          ]),
+        ),
+        window: new Float32Array(
+          pk.flatMap(({ i }) => [when(i) + (i < dests.length ? 0.06 : 0.1), 9]),
+        ),
+        colour: new Float32Array(
+          pk.flatMap(() => white.clone().lerp(tint, 0.4).multiplyScalar(2).toArray()),
+        ),
+      },
+      { rate: 0.12, sphere: true, min: 1.5, max: 8, fade: 0.03 },
+    );
+    spin.add(copies.lines, packets.points, lights.points);
+    siteParts.push({
+      update: (time, px, p) => {
+        siteClock.uBuilt.value = p;
+        siteClock.uTime.value = time;
+        copies.uniforms.uClock.value = p;
+        copies.update(time);
+        packets.uniforms.uClock.value = p;
+        packets.update(time, px);
+        lights.update(px);
+      },
+      dispose: () => {
+        copies.dispose();
+        packets.dispose();
+        lights.dispose();
+      },
+    });
+  } else if (marked === "dawn") {
+    const sunDir = sunPos.clone().normalize();
+    const dcs = DESERT_DC.map(([a, b]) => ll(T, a, b, 1.003));
+    const w = new T.Vector3();
+    const up = new T.Vector3(0, 1, 0);
+    /**
+     * How much daylight a site has at a point of the story: the true Sun angle as Earth turns. The
+     * story's one turn is the only turn (the wall-clock spin is held for dawn), so the lights and
+     * the handover links, timed from this, stay together however long the page is open.
+     */
+    const dayAt = (site: THREE.Vector3, p: number) =>
+      ramp(
+        w.copy(site).normalize().applyAxisAngle(up, turnOnce(p)).applyQuaternion(tiltQ).dot(sunDir),
+        -0.04,
+        0.1,
+      );
+    const dawnAt = dcs.map((d) => {
+      // The rising crossing: a centre already in daylight at the start waits for its next dawn.
+      for (let k = 1; k <= 400; k++)
+        if (dayAt(d, k / 400) > 0.5 && dayAt(d, (k - 1) / 400) <= 0.5) return k / 400;
+      return 1;
+    });
+    const order = dcs
+      .map((_, i) => i)
+      .sort((a, b) => (dawnAt[a] as number) - (dawnAt[b] as number));
+    // Each centre: one bright hall and a ring of smaller lights, its panels and racks.
+    const campus = dcs.map((d) => {
+      e1.set(0, 1, 0).cross(d).normalize();
+      e2.copy(d).cross(e1).normalize();
+      const pts = [d.clone()];
+      for (let k = 0; k < 11; k++) {
+        const a = (Math.PI * 2 * k) / 11;
+        pts.push(
+          d
+            .clone()
+            .addScaledVector(e1, Math.cos(a) * 0.012)
+            .addScaledVector(e2, Math.sin(a) * 0.012)
+            .normalize()
+            .multiplyScalar(1.003),
+        );
+      }
+      const g = makeGlows(ctx, siteClock, {
+        position: new Float32Array(pts.flatMap((v) => v.toArray())),
+        grow: new Float32Array(pts.flatMap(() => [-1, 0.02])),
+        colour: white.clone().lerp(tint, 0.45).multiplyScalar(1.6),
+        size: 0.008,
+        scale: new Float32Array(pts.map((_, i) => (i === 0 ? 3 : 1))),
+        min: 1.8,
+        max: 24,
+        twinkle: 0.15,
+        flare: 0,
+      });
+      spin.add(g.points);
+      return g;
+    });
+    // At each dawn the work hands over: a line from the centre still in daylight to the one just lit.
+    const hand = order.map((i, k) => ({
+      from: order[(k + order.length - 1) % order.length] as number,
+      to: i,
+    }));
+    const handover = makeLinks(
+      ctx,
+      {
+        from: new Float32Array(hand.flatMap((h) => (dcs[h.from] as THREE.Vector3).toArray())),
+        to: new Float32Array(hand.flatMap((h) => (dcs[h.to] as THREE.Vector3).toArray())),
+        link: new Float32Array(
+          hand.flatMap((h, k) => [
+            0.05 + 0.2 * (dcs[h.from] as THREE.Vector3).distanceTo(dcs[h.to] as THREE.Vector3),
+            k * 0.31,
+            1,
+          ]),
+        ),
+        born: new Float32Array(
+          hand.flatMap((h) => [Math.max(0, (dawnAt[h.to] as number) - 0.05), 0.05]),
+        ),
+        segments: hand.map(() => 40),
+      },
+      {
+        line: tint.clone().multiplyScalar(0.5),
+        pulse: white.clone().lerp(tint, 0.3).multiplyScalar(1.6),
+        pulses: 0.7,
+        speed: 0.35,
+        gain: 0.85,
+        flash: 1,
+        sphere: true,
+      },
+    );
+    spin.add(handover.lines);
+    siteParts.push({
+      update: (time, px, p) => {
+        siteClock.uBuilt.value = p;
+        siteClock.uTime.value = time;
+        handover.uniforms.uClock.value = p;
+        handover.update(time);
+        dcs.forEach((d, i) => {
+          // Idle at night; lit by day; brightest in the minutes after dawn.
+          const day = dayAt(d, p);
+          const rise = Math.max(0, day - dayAt(d, Math.max(0, p - 0.05)));
+          const g = campus[i] as (typeof campus)[number];
+          g.uniforms.uGain.value = 0.2 + 0.9 * day + 2.2 * rise;
+          g.update(px);
+        });
+      },
+      dispose: () => {
+        for (const g of campus) g.dispose();
+        handover.dispose();
+      },
+    });
+  }
 
   // --- The camera rides with the turning Earth --------------------------------------------------
   let spinAngle = 0;
@@ -1044,10 +1351,13 @@ const globe: Kind = (ctx) => {
     pose,
     update(time, _dt, p) {
       const et = time * SPIN;
-      spinAngle = et * 0.05;
+      spinAngle = marked === "dawn" ? 0 : et * 0.05;
       spin.rotation.y = spinAngle;
       earth.update(et, camera);
       const px = pixelScale(ctx, size);
+      // Dawn: the whole Earth turns under the camera, which keeps to the Sun.
+      if (marked === "dawn") earth.group.quaternion.setFromAxisAngle(axisW, turnOnce(p));
+      for (const s of siteParts) s.update(time, px, p);
       // Earth's own panels stay off: the overlay draws the fields.
       earth.uniforms.uSolar.value = 0;
       overU.uSolar.value = solar * grow(p, 0.025);
@@ -1076,6 +1386,10 @@ const globe: Kind = (ctx) => {
         lanes.update(time);
         smoky.update(time);
         cleanShips.update(time);
+      }
+      if (veil > 0) {
+        veilU.uVeil.value = veil * grow(p, 0.05);
+        veilU.uTime.value = et;
       }
       if (heat > 0) {
         heatU.uHeat.value = heat * grow(p, 0.14);
@@ -1111,6 +1425,8 @@ const globe: Kind = (ctx) => {
       cleanShips.dispose();
       heatGeo.dispose();
       heatMat.dispose();
+      veilGeo.dispose();
+      veilMat.dispose();
       towers.dispose();
       newLights.dispose();
       ringLine.dispose();
@@ -1119,6 +1435,7 @@ const globe: Kind = (ctx) => {
       aurora?.geo.dispose();
       aurora?.mat.dispose();
       mark.dispose();
+      for (const s of siteParts) s.dispose();
     },
   };
 };

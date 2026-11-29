@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: machine
   focus: A disc in orbit with a crystal growing in the empty space behind it.
-  params: { shape: chip, spin: 0.5 }
+  params: { shape: chip, spin: 0.5, act: wake }

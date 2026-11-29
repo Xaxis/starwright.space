@@ -40,4 +40,4 @@ inventions: [spun-shell]
 scene:
   kind: habitat
   focus: A rotating cylinder with farms and towns along its inner surface, shielded in cast rock.
-  params: { type: cylinder, spin: 0.5, green: 0.8 }
+  params: { type: cylinder, spin: 0.5, green: 0.8, motif: shield }

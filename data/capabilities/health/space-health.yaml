@@ -41,4 +41,4 @@ inventions: [radioprotection-repair-regimen]
 scene:
   kind: habitat
   focus: A shielded, spun habitat protecting its crew from radiation and the loss of weight.
-  params: { type: cylinder, spin: 0.6, green: 0.4 }
+  params: { type: cylinder, spin: 0.6, green: 0.4, motif: shield }

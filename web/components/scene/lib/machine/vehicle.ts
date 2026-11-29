@@ -6,6 +6,8 @@
  */
 import type * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import ballute from "./ballute.ts";
+import burrow from "./burrow.ts";
 import { type Kit, type Model, phase, ramp } from "./kit.ts";
 
 const R = 0.44;
@@ -13,6 +15,9 @@ const TRACK = 0.98;
 const XS = [-1.12, 0, 1.12];
 
 export default function vehicle(kit: Kit): Model {
+  // Vehicles off the ground share the hauler's place in the data, not its wheels.
+  if (kit.act === "ballute") return ballute(kit);
+  if (kit.act === "burrow") return burrow(kit);
   const { T, m } = kit;
   const root = new T.Group();
   kit.shadow(2.3, 1.5, root, [0, 0.005, 0], 0.85);

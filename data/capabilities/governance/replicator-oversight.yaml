@@ -44,4 +44,4 @@ inventions: [lineage-licence]
 scene:
   kind: replicator
   focus: A tree of factories copying themselves, each branch lit only while its licence is valid.
-  params: { unit: fab, generations: 6, closure: 0.9 }
+  params: { unit: fab, generations: 6, closure: 0.9, motif: term }

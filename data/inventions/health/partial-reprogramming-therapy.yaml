@@ -83,4 +83,4 @@ risks: >-
 scene:
   kind: cell
   focus: An aged cell stepping back toward a youthful state as brief reprogramming pulses act.
-  params: { type: animal, organelles: 0.8, divide: true, glow: 0.6 }
+  params: { type: animal, organelles: 0.8, divide: true, glow: 0.6, act: reprogram }

@@ -33,4 +33,4 @@ inventions: [genome-write-foundry]
 scene:
   kind: cell
   focus: A ring of synthetic chromosome assembling piece by piece inside an empty chassis cell.
-  params: { type: microbe, organelles: 0.4, divide: true, glow: 0.3 }
+  params: { type: microbe, organelles: 0.4, divide: true, glow: 0.3, act: assemble }

@@ -8,7 +8,7 @@
 import type * as THREE from "three";
 import type { KindContext, View } from "../../types.ts";
 import { rng } from "../particles.ts";
-import { makeGlows, makeLinks } from "./glow.ts";
+import { makeFlow, makeGlows, makeLinks } from "./glow.ts";
 import {
   canvasTexture,
   type GrowClock,
@@ -27,6 +27,14 @@ export interface ComputeOptions {
   racks: number;
   radiators: number;
   orbit: boolean;
+  /** Halls only: every row's output passes a checkpoint at its hall's end before it leaves. */
+  checkpoint?: boolean;
+  /**
+   * What the scene acts out beyond its kind: laser fans crossing on a detector array (optical),
+   * glass fibres in place of coax (quantum), one wafer carried through a chain of chambers or
+   * transistors drawn on a square sheet of glass (wafer line).
+   */
+  act?: "fans" | "fibre" | "chain" | "glass";
 }
 
 export interface ComputeWorld {
@@ -414,6 +422,110 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   });
   scene.add(cableLines.lines);
 
+  // The checkpoint: a portal across the far end of each hall, its scanning bar lit, that every
+  // row's output runs into along the row, in the accent as it is made, and leaves white once it
+  // is checked, for the hall's corner and then along one fibre out to the world.
+  const gateX = -HW / 2 + 1.2;
+  const gateParts: Part[] = o.checkpoint
+    ? [
+        {
+          geo: s.merge([
+            s.box(0.3, 3.4, 0.3, gateX, 1.7, -HD / 2 + 1.5),
+            s.box(0.3, 3.4, 0.3, gateX, 1.7, HD / 2 - 1.5),
+            s.box(0.4, 0.4, HD - 3, gateX, 3.4, 0),
+          ]),
+          look: "frame",
+        },
+        {
+          geo: s.merge([
+            s.box(0.12, 0.12, HD - 3.4, gateX + 0.25, 3.12, 0),
+            s.box(0.5, 0.03, HD - 3, gateX, 0.27, 0),
+          ]),
+          look: "glow",
+        },
+      ]
+    : [];
+  const gates = o.checkpoint
+    ? makeCrowd(ctx, gateParts, hallLooks.looks, hallMats, hallGrow, hallSeed)
+    : undefined;
+  if (gates) scene.add(gates.group);
+  let output: ReturnType<typeof makeFlow> | undefined;
+  let world: ReturnType<typeof makeLinks> | undefined;
+  if (o.checkpoint) {
+    const f = {
+      from: [] as number[],
+      to: [] as number[],
+      flow: [] as number[],
+      win: [] as number[],
+    };
+    const col: number[] = [];
+    const made = accent.clone().multiplyScalar(1.4);
+    const checked = new T.Color("#eaf4ff").multiplyScalar(1.5);
+    const speed = 1.6;
+    const leg = (a: V3, b: V3, start: number, c: InstanceType<typeof T.Color>, k: number) => {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      for (let j = 0; j < k; j++) {
+        f.from.push(...a);
+        f.to.push(...b);
+        f.flow.push(0, (j + r() * 0.5) / k, speed / Math.max(len, 0.5), 0.1);
+        f.win.push(start, 1e3);
+        col.push(c.r, c.g, c.b);
+      }
+    };
+    for (const list of rows.values()) {
+      const first = list[0] as number;
+      const sp = spots[first] as { h: number; z: number };
+      const [hx, hz] = hallAt[sp.h] as [number, number];
+      const gx = hx + gateX;
+      const every = Math.max(1, Math.ceil(list.length / 4));
+      for (let k = 0; k < list.length; k += every) {
+        const i = list[k] as number;
+        const rk = spots[i] as { x: number; z: number };
+        leg([rk.x, 2.35, rk.z], [gx + 0.2, 2.6, rk.z], grow[i * 2] as number, made, 2);
+      }
+      leg(
+        [gx - 0.2, 2.6, sp.z],
+        [hx - HW / 2 - 4, 0.3, hz - HD / 2 - 4],
+        grow[first * 2] as number,
+        checked,
+        3,
+      );
+    }
+    output = makeFlow(
+      ctx,
+      {
+        from: new Float32Array(f.from),
+        to: new Float32Array(f.to),
+        flow: new Float32Array(f.flow),
+        window: new Float32Array(f.win),
+        colour: new Float32Array(col),
+      },
+      { rate: 1, min: 1.2, max: 8, fade: 0.6 / n },
+    );
+    scene.add(output.points);
+    // One fibre from the campus out to the horizon, carrying only what has been checked.
+    const [h0x, h0z] = hallAt[0] as [number, number];
+    const exit: V3 = [h0x - HW / 2 - 4, 0.3, h0z - HD / 2 - 4];
+    world = makeLinks(
+      ctx,
+      {
+        from: new Float32Array(exit),
+        to: new Float32Array([exit[0] - 3000, 0.3, exit[2] - 400]),
+        link: new Float32Array([0, 0.3, 1]),
+        born: new Float32Array([0, 1 / n]),
+        segments: [24],
+      },
+      {
+        line: checked.clone().multiplyScalar(0.25),
+        pulse: checked,
+        pulses: 1,
+        speed: 0.05,
+        gain: 0.8,
+      },
+    );
+    scene.add(world.lines);
+  }
+
   return {
     noun: ["rack", "racks"],
     built: (p) => clamp01((count(p) - 1) / Math.max(1, n - 1)),
@@ -444,6 +556,14 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       ground.update(time, ctx.camera);
       rackGlow.update(px);
       coolGlow.update(px);
+      if (output) {
+        output.uniforms.uClock.value = count(p) / n;
+        output.update(time, px);
+      }
+      if (world) {
+        world.uniforms.uClock.value = count(p) / n;
+        world.update(time);
+      }
     },
     dispose() {
       for (const x of [
@@ -460,9 +580,13 @@ function halls(ctx: KindContext, o: ComputeOptions): ComputeWorld {
         cableLines,
       ])
         x.dispose();
-      for (const part of [...rackParts, ...hallParts, ...coolParts]) part.geo.dispose();
+      for (const part of [...rackParts, ...hallParts, ...coolParts, ...gateParts])
+        part.geo.dispose();
       for (const mat of [rackLooks.body, rackLooks.leds, heat, fanA, fanB]) mat.dispose();
       leds.dispose();
+      gates?.dispose();
+      output?.dispose();
+      world?.dispose();
     },
   };
 }
@@ -668,8 +792,12 @@ varying float vSeed;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
+#ifdef WAFER_GLASS
+  float r = max(abs(p.x), abs(p.y));
+#else
   float r = length(p);
   if (r > 1.0) discard;
+#endif
   vec3 V = normalize(uCam - vW);
   vec3 N = normalize(vN);
   float nv = clamp(dot(N, V), 0.0, 1.0);
@@ -680,12 +808,24 @@ void main() {
   float inDie = step(0.06, f.x) * step(f.x, 0.94) * step(0.06, f.y) * step(f.y, 0.94) * step(r, 0.96);
   float order = (die.y * 14.0 + (mod(die.y, 2.0) > 0.5 ? 13.0 - die.x : die.x)) / 196.0;
   float write = fract(uWrite + vSeed);
-  float done = step(order, write);
   float head = 1.0 - smoothstep(0.0, 0.012, abs(order - write));
+#ifdef WAFER_GLASS
+  // Each sweep of the beam lays one more layer: a die shows the pattern of the last layer laid on
+  // it, a new hue and finer traces each time, until the beam passes it again. Bare glass is clear
+  // and pale green at its edges.
+  float laid = floor(uWrite + vSeed) + step(order, write);
+  float done = step(0.5, laid);
+  vec3 film = 0.5 + 0.5 * cos(6.2832 * (nv * 0.8 + laid * 0.21 + h21(die) * 0.15 + vec3(0.0, 0.33, 0.67)));
+  float fine = 6.0 + mod(laid, 4.0) * 3.0;
+  float traces = step(0.5, fract(f.x * fine + step(0.5, h21(die + laid)) * f.y * fine)) * 0.5 + 0.5;
+  vec3 silicon = vec3(0.6, 0.78, 0.8) * (0.2 + 0.8 * pow(max(1.0 - nv, 0.0), 3.0)) + vec3(0.04, 0.06, 0.07);
+#else
+  float done = step(order, write);
   // Patterned dies shimmer like thin films; unwritten silicon is a grey mirror.
   vec3 film = 0.5 + 0.5 * cos(6.2832 * (nv * 1.6 + h21(die) * 0.3 + vec3(0.0, 0.33, 0.67)));
   float traces = step(0.5, fract(f.x * 9.0 + step(0.5, h21(die + 3.0)) * f.y * 9.0)) * 0.5 + 0.5;
   vec3 silicon = vec3(0.55, 0.57, 0.6) * (0.25 + 0.75 * pow(max(1.0 - nv, 0.0), 3.0)) + vec3(0.06);
+#endif
   vec3 c = mix(silicon, film * traces * 0.9 + 0.05, done * inDie);
   float lit = max(dot(N, normalize(uSunDir)), 0.0) * 0.6 + 0.4;
   c *= lit;
@@ -695,7 +835,7 @@ void main() {
   #include <logdepthbuf_fragment>
 }`;
 
-function waferMaterial(ctx: KindContext, sunDir: THREE.Vector3, clock: GrowClock) {
+function waferMaterial(ctx: KindContext, sunDir: THREE.Vector3, clock: GrowClock, glass = false) {
   const T = ctx.three;
   const uniforms = {
     uBuilt: clock.uBuilt,
@@ -709,19 +849,27 @@ function waferMaterial(ctx: KindContext, sunDir: THREE.Vector3, clock: GrowClock
     vertexShader: WAFER_VERT,
     fragmentShader: WAFER_FRAG,
     uniforms,
+    defines: glass ? { WAFER_GLASS: "" } : {},
   });
   return { mat, uniforms };
 }
 
 const wafer: Builder = (ctx, o) => (o.orbit ? orbitWafer(ctx, o) : waferLine(ctx, o));
 
-/** Wafers in sealed chambers along a line, each under an electron-beam column. */
+/**
+ * Wafers in sealed chambers along a line, each under an electron-beam column. As a chain, the
+ * chambers stand in one row joined by load locks, and one wafer is carried through them, each
+ * beam writing its share as the wafer passes. As glass, each chamber writes on a square sheet of
+ * glass, a layer at a time.
+ */
 function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   const T = ctx.three;
   const { scene } = ctx;
   const s = shapes(T);
   const n = Math.max(1, Math.min(o.racks, 400));
-  const PER = 10;
+  const chain = o.act === "chain";
+  const sheet = o.act === "glass";
+  const PER = chain ? n : 10;
   const SX = 1.7;
   const SZ = 3.2;
   const clock = makeClock(ctx);
@@ -786,20 +934,41 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       ]),
       look: "dark",
     },
-    { geo: s.cyl(0.17, 0.17, 0.015, 0, 0.8875, 0, 40), look: "frame" },
+    {
+      geo: sheet
+        ? s.box(0.34, 0.015, 0.34, 0, 0.8875, 0)
+        : s.cyl(0.17, 0.17, 0.015, 0, 0.8875, 0, 40),
+      look: "frame",
+    },
   ];
+  // The load lock to the next chamber: a short square tube at the wafer's height.
+  if (chain)
+    parts.push({
+      geo: s.merge([
+        s.box(0.42, 0.06, 0.36, 0.86, 0.84, 0),
+        s.box(0.42, 0.06, 0.36, 0.86, 1.08, 0),
+        s.box(0.42, 0.3, 0.04, 0.86, 0.96, 0.16),
+        s.box(0.42, 0.3, 0.04, 0.86, 0.96, -0.16),
+      ]),
+      look: "frame",
+    });
   const crowd0 = makeCrowd(ctx, parts, { ...looks.looks, glass }, mats, grow, seed);
   scene.add(crowd0.group);
   // The wafers: one shader shared by every chamber, each wafer at its own point in the writing.
-  const waferGeo = new T.CircleGeometry(0.15, 48);
+  const waferGeo = sheet ? new T.PlaneGeometry(0.3, 0.3) : new T.CircleGeometry(0.15, 48);
   waferGeo.rotateX(-Math.PI / 2);
   waferGeo.translate(0, 0.9, 0);
   waferGeo.setAttribute("aSeed", new T.InstancedBufferAttribute(seed, 1));
   waferGeo.setAttribute("aGrow", new T.InstancedBufferAttribute(grow, 2));
   const sunDir = new T.Vector3(0.3, 1, 0.2).normalize();
-  const wm = waferMaterial(ctx, sunDir, clock);
+  const wm = waferMaterial(ctx, sunDir, clock, sheet);
   const wafers = new T.InstancedMesh(waferGeo, wm.mat, n);
   (wafers.instanceMatrix.array as Float32Array).set(mats);
+  // In a chain there is one wafer, carried from chamber to chamber; the others are not drawn.
+  if (chain) {
+    wafers.count = 1;
+    seed[0] = 0;
+  }
   wafers.frustumCulled = false;
   scene.add(wafers);
   // Electron beams: a bright thread from each column's tip to its wafer, and the spot it writes.
@@ -832,6 +1001,22 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     gain: 1,
   });
   scene.add(beamLines.lines);
+  // The chain's one beam: a bright thread from the column over the wafer down to the spot it writes,
+  // on only while the wafer sits under it.
+  const beamMat = new T.MeshBasicMaterial({
+    color: accent.clone().multiplyScalar(2.2),
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  });
+  const beamGeo = new T.CylinderGeometry(0.006, 0.006, 0.76, 6);
+  beamGeo.translate(0, 1.285, 0);
+  const beam = new T.Mesh(beamGeo, beamMat);
+  const spotGeo = new T.SphereGeometry(0.018, 10, 6);
+  spotGeo.translate(0, 0.91, 0);
+  const spotMesh = new T.Mesh(spotGeo, beamMat);
+  if (chain) scene.add(beam, spotMesh);
+  beamLines.lines.visible = !chain;
   const spot = new Float32Array(n * 3);
   for (let i = 0; i < n; i++)
     spot.set([(at[i * 3] as number) + 0.02, 0.91, (at[i * 3 + 2] as number) + 0.02], i * 3);
@@ -845,6 +1030,7 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     twinkle: 0.6,
   });
   scene.add(spots.points);
+  spots.points.visible = !chain;
   const tops = makeGlows(ctx, clock, {
     position: beamTop,
     grow: beamGrow,
@@ -857,6 +1043,8 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
   scene.add(tops.points);
   const frame = crowd(at);
   const count = standing(n);
+  /** When chamber j is finished, on the count of chambers standing. */
+  const fin = (j: number) => ((grow[j * 2] as number) + (grow[j * 2 + 1] as number)) * n;
   return {
     noun: ["chamber", "chambers"],
     built: (p) => clamp01((count(p) - 1) / Math.max(1, n - 1)),
@@ -879,7 +1067,33 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
     update(time, p, px) {
       clock.uBuilt.value = count(p) / n;
       clock.uTime.value = time;
-      wm.uniforms.uWrite.value = 0.15 + p * 2.3 + time * 0.01;
+      if (chain) {
+        // The wafer moves on as each chamber is finished: into it over the first third of its turn,
+        // then held while its beam writes its share of the dies, until the next one is finished. In
+        // the last chamber it is written to the end of the story.
+        const c = count(p);
+        let stage = 0;
+        while (stage < n - 1 && fin(stage + 1) <= c) stage++;
+        const next = stage < n - 1 ? fin(stage + 1) : Math.max(fin(stage) + 0.5, count(1));
+        const f = clamp01((c - fin(stage)) / (next - fin(stage)));
+        const move = ramp(f, 0, 0.3);
+        const x0 = stage ? (at[(stage - 1) * 3] as number) : (at[0] as number) - SX;
+        const x1 = at[stage * 3] as number;
+        const z = at[stage * 3 + 2] as number;
+        m.makeTranslation(mix(x0, x1, move), 0, z);
+        wafers.setMatrixAt(0, m);
+        wafers.instanceMatrix.needsUpdate = true;
+        wm.uniforms.uWrite.value = Math.min(0.999, (stage + ramp(f, 0.3, 1)) / n);
+        const on = ramp(f, 0.3, 0.36) * (stage < n - 1 ? 1 - ramp(f, 0.97, 1) : 1);
+        beam.position.set(x1 + 0.02, 0, z + 0.02);
+        spotMesh.position.copy(beam.position);
+        beam.scale.set(Math.max(on, 1e-3), 1, Math.max(on, 1e-3));
+        spotMesh.scale.setScalar(Math.max(on, 1e-3));
+        beam.visible = spotMesh.visible = on > 0.01;
+      } else
+        wm.uniforms.uWrite.value = sheet
+          ? 0.15 + p * 5 + time * 0.01
+          : 0.15 + p * 2.3 + time * 0.01;
       wm.uniforms.uTime.value = time;
       ctx.camera.getWorldPosition(wm.uniforms.uCam.value);
       beamLines.uniforms.uClock.value = count(p) / n;
@@ -895,6 +1109,9 @@ function waferLine(ctx: KindContext, o: ComputeOptions): ComputeWorld {
       for (const part of parts) part.geo.dispose();
       glass.dispose();
       waferGeo.dispose();
+      beamGeo.dispose();
+      spotGeo.dispose();
+      beamMat.dispose();
       wm.mat.dispose();
       wafers.dispose();
     },
@@ -1295,18 +1512,45 @@ const quantum: Builder = (ctx, o) => {
     }
   }
   goldParts.push(s.box(0.07, 0.09, 0.05, 0, 0.67, 0));
-  const COAX = 14;
+  // The control lines down the stack: a bundle of coax, or (fibre) a few glass fibres carrying the
+  // pulses as light to a cold photodiode at the chip, which turns them back into microwaves.
+  const fibre = o.act === "fibre";
+  const COAX = fibre ? 3 : 14;
   const coax: THREE.BufferGeometry[] = [];
   const coaxAt: [number, number][] = [];
   for (let k = 0; k < COAX; k++) {
-    const ang = (k / COAX) * Math.PI * 2;
-    const rr = 0.09 + (k % 2) * 0.03;
+    const ang = (k / COAX) * Math.PI * 2 + (fibre ? 0.4 : 0);
+    const rr = fibre ? 0.07 : 0.09 + (k % 2) * 0.03;
     coaxAt.push([Math.cos(ang) * rr, Math.sin(ang) * rr]);
-    coax.push(s.cyl(0.004, 0.004, 1.1, Math.cos(ang) * rr, 1.27, Math.sin(ang) * rr, 5));
+    coax.push(
+      s.cyl(
+        fibre ? 0.0025 : 0.004,
+        fibre ? 0.0025 : 0.004,
+        1.1,
+        Math.cos(ang) * rr,
+        1.27,
+        Math.sin(ang) * rr,
+        5,
+      ),
+    );
   }
+  if (fibre) goldParts.push(s.box(0.05, 0.03, 0.05, 0, 0.735, 0));
+  const glassFibre = fibre
+    ? growMaterial(ctx, clock, {
+        grow: "print",
+        height: 2.6,
+        colour: "#cfe8ff",
+        emissive: new T.Color(ctx.colour).lerp(new T.Color("#ffffff"), 0.5).getStyle(),
+        emissiveIntensity: 1.2,
+        lights: true,
+        flicker: 0,
+        roughness: 0.1,
+        metalness: 0,
+      })
+    : undefined;
   const parts: Part[] = [
     { geo: s.merge(goldParts), look: "brass" },
-    { geo: s.merge(coax), look: "copper" },
+    { geo: s.merge(coax), look: fibre ? "fibre" : "copper" },
     {
       geo: s.merge([
         s.cyl(0.34, 0.34, 0.06, 0, 2.05, 0, 40),
@@ -1346,7 +1590,14 @@ const quantum: Builder = (ctx, o) => {
     emissive: "#6a4210",
     emissiveIntensity: 0.6,
   });
-  const fridges = makeCrowd(ctx, parts, { ...looks.looks, brass }, mats, grow, seed);
+  const fridges = makeCrowd(
+    ctx,
+    parts,
+    glassFibre ? { ...looks.looks, brass, fibre: glassFibre } : { ...looks.looks, brass },
+    mats,
+    grow,
+    seed,
+  );
   scene.add(fridges.group);
   // Microwave pulses down the coax to the chip.
   const accent = new T.Color(ctx.colour);
@@ -1367,8 +1618,12 @@ const quantum: Builder = (ctx, o) => {
       });
   }
   const pulses = lines(ctx, list, {
-    line: new T.Color("#5a8fd0").multiplyScalar(0.15),
-    pulse: new T.Color("#8fd0ff").multiplyScalar(1.6),
+    line: fibre
+      ? accent.clone().lerp(new T.Color("#ffffff"), 0.5).multiplyScalar(0.25)
+      : new T.Color("#5a8fd0").multiplyScalar(0.15),
+    pulse: fibre
+      ? accent.clone().lerp(new T.Color("#ffffff"), 0.5).multiplyScalar(2.2)
+      : new T.Color("#8fd0ff").multiplyScalar(1.6),
     pulses: 1,
     speed: 1.4,
     gain: 0.9,
@@ -1439,6 +1694,7 @@ const quantum: Builder = (ctx, o) => {
     dispose() {
       for (const x of [sky, light, ground, fridges, looks, pulses, qubits]) x.dispose();
       brass.dispose();
+      glassFibre?.dispose();
       for (const part of parts) part.geo.dispose();
     },
   };
@@ -1448,13 +1704,17 @@ const quantum: Builder = (ctx, o) => {
 
 /**
  * Photonic chips: light enters at one edge, threads a mesh of interferometers (each crossing a
- * multiply), and lands on detectors at the other. Chips in a grid on a board.
+ * multiply), and lands on detectors at the other. Chips in a grid on a board. As fans, each chip is
+ * a square array of detector wells under two fans of laser stripes, one along its rows and one
+ * along its columns: where a row stripe crosses a column stripe the well collects charge in
+ * proportion to both, a multiply, and the wells fill until each readout empties them.
  */
 const optical: Builder = (ctx, o) => {
   const T = ctx.three;
   const { scene } = ctx;
   const s = shapes(T);
   const n = Math.max(1, Math.min(o.racks, 120));
+  const fans = o.act === "fans";
   const clock = makeClock(ctx);
   const preset = SKIES.void as (typeof SKIES)["void"];
   const sky = makeGroundSky(ctx, preset);
@@ -1474,6 +1734,27 @@ const optical: Builder = (ctx, o) => {
     { geo: s.box(1, 0.04, 1, 0, 0.12, 0), look: "die" },
     { geo: s.box(1.2, 0.1, 1.2, 0, 0.05, 0), look: "frame" },
   ];
+  // The detector array and the two lasers, each with a lens that spreads its beam into a fan.
+  const G = 8;
+  const PITCH = 0.1;
+  const cell = (k: number) => (k - (G - 1) / 2) * PITCH;
+  if (fans) {
+    const wells: THREE.BufferGeometry[] = [];
+    for (let a = 0; a < G; a++)
+      for (let b = 0; b < G; b++) wells.push(s.box(0.08, 0.006, 0.08, cell(a), 0.143, cell(b)));
+    parts.push(
+      { geo: s.merge(wells), look: "dark" },
+      {
+        geo: s.merge([
+          s.box(0.16, 0.08, 0.1, -0.78, 0.18, 0),
+          s.box(0.1, 0.08, 0.16, 0, 0.18, -0.78),
+          s.box(0.3, 0.06, 0.2, -0.75, 0.13, 0),
+          s.box(0.2, 0.06, 0.3, 0, 0.13, -0.75),
+        ]),
+        look: "frame",
+      },
+    );
+  }
   const mats = new Float32Array(n * 16);
   const grow = new Float32Array(n * 2);
   const seed = new Float32Array(n);
@@ -1509,7 +1790,78 @@ const optical: Builder = (ctx, o) => {
   const heaterGrow: number[] = [];
   const io: number[] = [];
   const ioGrow: number[] = [];
-  for (let i = 0; i < n; i++) {
+  // Fans: each laser's stripes, from its lens across every row (or column) of wells.
+  const fanA: Parameters<typeof lines>[1] = [];
+  const fanB: Parameters<typeof lines>[1] = [];
+  const wellAt: number[] = [];
+  const wellGrow: number[] = [];
+  const wellGain: number[] = [];
+  const chipPhase: number[] = [];
+  if (fans) {
+    for (let i = 0; i < n; i++) {
+      const ox = at[i * 3] as number;
+      const oz = at[i * 3 + 2] as number;
+      const st = (grow[i * 2] as number) + (grow[i * 2 + 1] as number);
+      // Each stripe's brightness is one input, set by its modulator; a well's charge is the
+      // product of its row's and its column's.
+      const rowIn = Array.from({ length: G }, () => 0.15 + 0.85 * r());
+      const colIn = Array.from({ length: G }, () => 0.15 + 0.85 * r());
+      for (let k = 0; k < G; k++) {
+        // The lens spreads each laser into a fan of stripes; past the array's edge they run
+        // straight along its rows (and columns), so each stripe lights one line of wells.
+        const edge = 0.46;
+        const lane = cell(k);
+        fanA.push(
+          {
+            a: [ox - 0.68, 0.18, oz],
+            b: [ox - edge, y + 0.004, oz + lane],
+            lift: 0,
+            start: st,
+            draw: 0.006,
+            w: rowIn[k] as number,
+            segs: 3,
+          },
+          {
+            a: [ox - edge, y + 0.004, oz + lane],
+            b: [ox + edge, y + 0.004, oz + lane],
+            lift: 0,
+            start: st + 0.006,
+            draw: 0.006,
+            w: rowIn[k] as number,
+            segs: 4,
+          },
+        );
+        fanB.push(
+          {
+            a: [ox, 0.18, oz - 0.68],
+            b: [ox + lane, y + 0.004, oz - edge],
+            lift: 0,
+            start: st + 0.004,
+            draw: 0.006,
+            w: colIn[k] as number,
+            segs: 3,
+          },
+          {
+            a: [ox + lane, y + 0.004, oz - edge],
+            b: [ox + lane, y + 0.004, oz + edge],
+            lift: 0,
+            start: st + 0.01,
+            draw: 0.006,
+            w: colIn[k] as number,
+            segs: 4,
+          },
+        );
+      }
+      for (let a = 0; a < G; a++)
+        for (let b = 0; b < G; b++) {
+          wellAt.push(ox + cell(a), y + 0.01, oz + cell(b));
+          wellGrow.push(st + 0.01, 0.01);
+          wellGain.push((colIn[a] as number) * (rowIn[b] as number));
+        }
+      chipPhase.push(r());
+    }
+  }
+  for (let i = 0; i < (fans ? 0 : n); i++) {
     const ox = at[i * 3] as number;
     const oz = at[i * 3 + 2] as number;
     const st = (grow[i * 2] as number) + (grow[i * 2 + 1] as number);
@@ -1597,6 +1949,61 @@ const optical: Builder = (ctx, o) => {
     twinkle: 0.5,
   });
   scene.add(heat.points, det.points);
+  // The two fans in two colours, so their crossings show, and the wells glowing with their charge.
+  const fanLines = fans
+    ? [
+        lines(ctx, fanA, {
+          line: new T.Color(ctx.colour).multiplyScalar(0.7),
+          pulse: new T.Color(ctx.colour).multiplyScalar(1.8),
+          pulses: 2,
+          speed: 1.2,
+          gain: 1,
+        }),
+        lines(ctx, fanB, {
+          line: new T.Color("#9fe0ff").multiplyScalar(0.6),
+          pulse: new T.Color("#9fe0ff").multiplyScalar(1.6),
+          pulses: 2,
+          speed: 1.2,
+          gain: 1,
+        }),
+      ]
+    : [];
+  for (const f of fanLines) scene.add(f.lines);
+  const wellColour = new Float32Array(wellGain.length * 3);
+  const wellTint = new T.Color(ctx.colour).lerp(new T.Color("#ffffff"), 0.45).multiplyScalar(1.8);
+  const wellGlow = fans
+    ? makeGlows(ctx, clock, {
+        position: new Float32Array(wellAt),
+        grow: new Float32Array(wellGrow),
+        colour: wellColour,
+        size: 0.05,
+        min: 1.2,
+        max: 12,
+        twinkle: 0,
+      })
+    : undefined;
+  if (wellGlow) scene.add(wellGlow.points);
+  const wellCol = wellGlow?.points.geometry.getAttribute("aColour");
+  // Charge builds in each well through an exposure, then the readout takes it in a flash and
+  // empties the wells for the next.
+  const EXPOSE = 1.6;
+  const fill = (time: number) => {
+    for (let i = 0; i < chipPhase.length; i++) {
+      const u = (((time / EXPOSE + (chipPhase[i] as number)) % 1) + 1) % 1;
+      const charge = ramp(u, 0, 0.86) * (1 - ramp(u, 0.9, 0.97));
+      const flash = Math.exp(-(((u - 0.9) / 0.025) ** 2));
+      for (let k = 0; k < G * G; k++) {
+        const j = i * G * G + k;
+        const g = wellGain[j] as number;
+        const v = 0.08 + g * (charge + 0.8 * flash);
+        wellColour[j * 3] = wellTint.r * v;
+        wellColour[j * 3 + 1] = wellTint.g * v;
+        wellColour[j * 3 + 2] = wellTint.b * v;
+      }
+    }
+    if (wellCol) wellCol.needsUpdate = true;
+  };
+  fill(0);
   const frame = crowd(at);
   const count = standing(n);
   return {
@@ -1625,9 +2032,19 @@ const optical: Builder = (ctx, o) => {
       ground.update(time, ctx.camera);
       heat.update(px);
       det.update(px);
+      for (const f of fanLines) {
+        f.uniforms.uClock.value = count(p) / n;
+        f.update(time);
+      }
+      if (wellGlow) {
+        fill(time);
+        wellGlow.update(px);
+      }
     },
     dispose() {
       for (const x of [sky, light, ground, chips, looks, links, heat, det]) x.dispose();
+      for (const f of fanLines) f.dispose();
+      wellGlow?.dispose();
       die.dispose();
       for (const part of parts) part.geo.dispose();
     },

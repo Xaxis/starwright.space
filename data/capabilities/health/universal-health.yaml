@@ -43,4 +43,4 @@ inventions: [pocket-diagnostic-lab]
 scene:
   kind: network
   focus: Clinics, carers and patients as a lit web spanning the globe, care reaching every node.
-  params: { nodes: 2000, clusters: 20, links: 0.8, pulses: 0.6, shape: globe }
+  params: { nodes: 2000, clusters: 20, links: 0.8, pulses: 0.6, shape: globe, motif: care }

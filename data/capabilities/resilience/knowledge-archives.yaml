@@ -43,4 +43,4 @@ inventions: [bootstrap-glass, shadow-vault]
 scene:
   kind: globe
   focus: The Arctic vaults in the ice, then copies spreading to other sites and to the Moon.
-  params: { ice: 1, lights: 0.4, look: poles }
+  params: { ice: 1, lights: 0.4, look: poles, sites: archive }

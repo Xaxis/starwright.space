@@ -79,4 +79,4 @@ risks: >-
 scene:
   kind: reactor
   focus: A branched probe in a glowing magma margin, a shell of black glass growing around it.
-  params: { type: geothermal, glow: 1 }
+  params: { type: geothermal, glow: 1, bore: magma }

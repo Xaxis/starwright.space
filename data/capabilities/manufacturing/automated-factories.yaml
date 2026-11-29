@@ -37,4 +37,4 @@ inventions: [inner-lab, mirror-glove]
 scene:
   kind: field
   focus: Factory halls in the dark, their robots working through the night.
-  params: { unit: fab, count: 300, terrain: plain }
+  params: { unit: fab, count: 300, terrain: plain, sky: night }

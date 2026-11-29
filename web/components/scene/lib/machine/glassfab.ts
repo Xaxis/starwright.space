@@ -300,7 +300,6 @@ export default function glassfab(kit: Kit): Model {
   }
 
   const spin = phase();
-  const tick = phase();
   const at: Pt = [0, 0];
   const from: Pt = [0, 0];
   const toWorld = (pt: Pt, out: Pt) => {
@@ -333,7 +332,8 @@ export default function glassfab(kit: Kit): Model {
       lampMat.emissiveIntensity = 2 * power;
 
       // Writing: each line has a quarter of its turn to travel there and the rest to burn.
-      const done = Math.min(1, ramp(p, 0.28, 0.94) + 0.004 * tick(time, run));
+      // How much of the circuit is drawn: progress alone sets it.
+      const done = ramp(p, 0.28, 0.94);
       const d = done * P;
       const i = Math.min(P - 1, Math.floor(d));
       const local = Math.min(1, d - i);

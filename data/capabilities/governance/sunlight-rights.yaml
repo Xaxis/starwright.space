@@ -38,4 +38,4 @@ inventions: [sunlight-easement]
 scene:
   kind: swarm
   focus: The swarm around the Sun, with a clear cone of open space running from the Sun to Earth.
-  params: { built: 0.7 }
+  params: { built: 0.7, motif: cone }

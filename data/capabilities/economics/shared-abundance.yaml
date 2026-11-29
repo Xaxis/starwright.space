@@ -46,4 +46,4 @@ inventions: [heritage-dividend]
 scene:
   kind: network
   focus: Every person on Earth a point of light, each pulsing as the dividend arrives.
-  params: { shape: globe, nodes: 3000, clusters: 30, links: 0.3, pulses: 0.8 }
+  params: { shape: globe, nodes: 3000, clusters: 30, links: 0.3, pulses: 0.8, motif: money }

@@ -85,4 +85,4 @@ risks: >-
 scene:
   kind: network
   focus: One project at the centre, every reviewing agency around it, each review's clock running down at once.
-  params: { shape: flat, nodes: 200, clusters: 10, links: 0.6, pulses: 1 }
+  params: { shape: flat, nodes: 200, clusters: 10, links: 0.6, pulses: 1, layout: hub, motif: clocks }

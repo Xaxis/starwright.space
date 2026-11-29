@@ -16,7 +16,15 @@
  *   still while the swarm streams through it, and ends beyond Earth looking down the Lane at an
  *   undimmed Sun;
  * - shells: the swarm laid out in this many ordered shells, each collector on its own track, the
- *   films trimming their attitude by switching the reflectance of their edge cells.
+ *   films trimming their attitude by switching the reflectance of their edge cells;
+ * - motif: what the story ends on. `cone`: side-on to the Daylight Lane, a shaft of sunlight running
+ *   from the Sun through the swarm to a small blue Earth. `cones`: an open cone to each world,
+ *   Earth's first, then Venus's and Mars's, as the swarm fills round them. `dividend`: the closed
+ *   swarm's output leaving it, broad streams for everything else and a thread to each world for
+ *   its people. `return`: sails carrying failed collectors back from the shell to Mercury's forges.
+ *   `petals`: opens at Mercury, where new collectors unfold as they leave and spiral out to their
+ *   places in the shell. `limit`: as the shell closes each collector's glow deepens to red, the
+ *   cooler heat of converters wringing more work from the same light.
  *
  * Units are hundredths of an AU. Orbits are true to scale; the Sun is drawn three times its size,
  * the planets and collectors far larger, so they read.
@@ -58,6 +66,10 @@ const AU_M = 1.495979e11;
 /** The Cascade leaf's focal length, in dish radii: the core sits this far in front of the dish. */
 const FOCAL = 0.9;
 const RIM = 1 / (4 * FOCAL);
+/** Half the angle of a world's easement cone as drawn. The true cone is a tiny share of the sky,
+ * far too thin to see at this scale, so it is drawn wider, as the planets are drawn larger. */
+const EASEMENT = (4 * Math.PI) / 180;
+const MOTIFS = ["none", "cone", "cones", "dividend", "return", "petals", "limit"] as const;
 
 const SHELL_FRAG = /* glsl */ `
 ${FRAG_HEAD}
@@ -69,6 +81,7 @@ uniform float uNear;
 uniform vec3 uTint;
 uniform vec3 uCam;
 uniform vec3 uGap;
+uniform vec4 uCaps[3];
 varying vec3 vN;
 varying vec3 vW;
 varying vec3 vL;
@@ -77,6 +90,11 @@ void main() {
   float limb = pow(clamp(1.0 - mu, 0.0, 1.0), 2.0);
   float gl = length(uGap);
   float open = gl > 0.0 ? smoothstep(gl - 0.02, gl + 0.01, dot(normalize(vL), uGap / gl)) : 0.0;
+  // The easement cones: more caps kept clear (direction, and the cap's cosine; 0 for none).
+  for (int i = 0; i < 3; i++) {
+    vec4 c = uCaps[i];
+    if (c.w > 0.0) open = max(open, smoothstep(c.w - max(0.3 * (1.0 - c.w), 1e-4), c.w, dot(normalize(vL), c.xyz)));
+  }
   // Built from the equator out: only latitudes below the band's edge glow.
   float band = 1.0 - smoothstep(uBand - 0.08, uBand + 0.03, abs(normalize(vL).y));
   vec3 c = uTint * (uFace + 0.9 * limb);
@@ -100,6 +118,40 @@ void main() {
   vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
   ${VERT_TAIL}
+}`;
+
+/** The sunlight a clear cone lets through, seen as a faint shaft from the Sun. Empty space shows
+ * no beam, so this marks where the light runs: brightest where the camera looks through most of
+ * the cone, fading out past the world it serves. */
+const SHAFT_VERT = /* glsl */ `
+${VERT_HEAD}
+varying vec3 vN;
+varying vec3 vW;
+varying float vR;
+void main() {
+  vN = normalize(mat3(modelMatrix) * normal);
+  vR = length(position);
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+  ${VERT_TAIL}
+}`;
+const SHAFT_FRAG = /* glsl */ `
+${FRAG_HEAD}
+uniform float uOn;
+uniform float uLen;
+uniform vec3 uCam;
+uniform vec3 uTint;
+varying vec3 vN;
+varying vec3 vW;
+varying float vR;
+void main() {
+  float face = abs(dot(normalize(vN), normalize(uCam - vW)));
+  float along = clamp(vR / uLen, 0.0, 1.0);
+  float fade = smoothstep(0.015, 0.1, along) * (1.0 - smoothstep(0.78, 1.0, along)) * (1.0 - 0.55 * along);
+  float k = uOn * fade * face * face;
+  gl_FragColor = vec4(uTint * k, k);
+  ${FRAG_TAIL}
 }`;
 
 /** A collector: gold film catching the Sun on its face, a lattice of cells, heat glowing behind. */
@@ -250,12 +302,21 @@ const swarm: Kind = (ctx) => {
   const { scene, camera } = ctx;
   const built = share(ctx, "built", 0.5);
   const R = num(ctx, "radiusAu", 0.6, 0.1, 2) * AU;
-  const feed = flag(ctx, "mercury", false);
+  const motif = choice(ctx, "motif", MOTIFS, "none");
+  // Petals leave Mercury and returning freight lands there, so either story draws it.
+  const feed = flag(ctx, "mercury", false) || motif === "petals" || motif === "return";
   const leaf = choice(ctx, "collector", ["film", "leaf"], "film") === "leaf";
   const lane = R < AU * 0.95;
   const follow = lane && flag(ctx, "lane", false);
   const ordered = ctx.params.shells !== undefined;
   const nShells = Math.round(num(ctx, "shells", 1, 1, 6));
+  // The Lane's shaft needs the Lane, which only a swarm inside Earth's orbit keeps.
+  const cone = lane && (motif === "cone" || motif === "cones");
+  const easement = lane && motif === "cones";
+  const dividend = motif === "dividend";
+  const returning = motif === "return";
+  const petals = motif === "petals";
+  const limit = motif === "limit";
   // The cold shell's radius follows from its temperature; one hotter than the swarm itself could
   // not sit outside it, so it is kept clear of the swarm.
   const coldK = ctx.params.coldK === undefined ? 0 : num(ctx, "coldK", 170, 120, 400);
@@ -285,10 +346,12 @@ const swarm: Kind = (ctx) => {
   const rings = ringAu.map((a) => makeRing(ctx, a * AU, "#8fa3c8", 0));
   for (const r of rings) scene.add(r.line);
   // Mercury, Venus and Earth, held still: the swarm turns, they barely move in a story's time.
-  const planetAu = [0.387, 0.723, 1];
+  // Mars too where the story reaches every world.
+  const planetAu = easement || dividend ? [0.387, 0.723, 1, 1.524] : [0.387, 0.723, 1];
   // Following the Lane, the first collectors sit by it, so Mercury is placed a radian behind them,
-  // its bright forges and streams clear of the camera's path from them (its phase is free).
-  const planetTh = [follow ? 0.6 : 1.25, 3.9, 2.1];
+  // its bright forges and streams clear of the camera's path from them (its phase is free). Mars
+  // sits across the Sun from Earth's side of the frame, so the last shot holds both.
+  const planetTh = [follow ? 0.6 : 1.25, 3.9, 2.1, 5.24];
   // Earth's pace round the Sun, on the swarm's clock (which runs at SPEED where the swarm is).
   const earthW = -SPEED * (R / AU) ** 1.5;
   const place = (out: THREE.Vector3, i: number) => {
@@ -299,7 +362,7 @@ const swarm: Kind = (ctx) => {
   const planets = planetAu.map((_, i) => {
     const d = makeDots(ctx, {
       positions: [0, 0, 0],
-      colour: ["#d8c8b4", "#ffeac2", "#8fbfff"][i] as string,
+      colour: ["#d8c8b4", "#ffeac2", "#8fbfff", "#f0a27a"][i] as string,
       size: 0.9,
       minPx: 3,
       maxPx: 9,
@@ -369,11 +432,21 @@ const swarm: Kind = (ctx) => {
   scene.add(shell.points);
   const gold = new T.Color("#ffe2a0");
   const ember = new T.Color("#ff6a2a");
+  // Near the limit, each collector turns more of its light into work and sheds the rest cooler,
+  // so its glow deepens to red.
+  const deep = new T.Color("#d2371f");
   const cA = shell.uniforms.cA as { value: THREE.Color };
   // The Lane: collectors inside the cap toward Earth turn edge-on, so they neither catch the light
   // aimed at Earth nor glow with heat toward it.
   const gap = shell.uniforms.uGap as { value: THREE.Vector3 };
   if (lane) gap.value.copy(earthAt).multiplyScalar(Math.cos(LANE));
+
+  // The easement cones beside the Lane: caps kept clear toward Venus and Mars (direction, and the
+  // cap's cosine; 0 while closed). The points share them where their shader takes caps.
+  // A cap's cosine of 0 means no cap (a Vector4's w is 1 by default).
+  const caps = [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)];
+  const pointCaps = shell.uniforms.uCaps as { value: THREE.Vector4[] } | undefined;
+  if (pointCaps && easement) pointCaps.value = caps;
 
   // The heat the closed shell sheds, seen as an infrared glow at its limb, one glow per layer.
   const shellU = {
@@ -382,9 +455,10 @@ const swarm: Kind = (ctx) => {
     uFace: { value: 0.07 },
     uBand: { value: 2 },
     uNear: { value: 0 },
-    uTint: { value: new T.Vector3(1, 0.3, 0.1) },
+    uTint: { value: limit ? new T.Vector3(1, 0.16, 0.06) : new T.Vector3(1, 0.3, 0.1) },
     uCam: { value: new T.Vector3() },
     uGap: { value: gap.value.clone() },
+    uCaps: { value: caps },
   };
   const glowMat = (u: typeof shellU) =>
     bag.add(
@@ -402,6 +476,84 @@ const swarm: Kind = (ctx) => {
   for (const rad of ordered ? shellAt.map((x) => x * 1.01) : [R * 1.04]) {
     scene.add(new T.Mesh(bag.add(new T.SphereGeometry(rad, 96, 48)), shellMat));
   }
+
+  // --- Clear cones: the sunlight left for each world ---------------------------------------------
+  // A shaft from the Sun along each cone, out past its world. The Lane's is its whole cap; an
+  // easement's is the narrow cone the law keeps, one to each world, Earth's inside the Lane.
+  const shaft = (to: THREE.Vector3, angle: number, gain: number) => {
+    const len = to.length() * 1.15;
+    const geo = bag.add(
+      new T.ConeGeometry(len * Math.tan(angle), len, 64, 1, true).translate(0, -len / 2, 0),
+    );
+    const u = {
+      uOn: { value: 0 },
+      uLen: { value: len },
+      uCam: shellU.uCam,
+      uTint: { value: new T.Vector3(1, 0.93, 0.78) },
+    };
+    const mesh = new T.Mesh(
+      geo,
+      bag.add(
+        new T.ShaderMaterial({
+          vertexShader: SHAFT_VERT,
+          fragmentShader: SHAFT_FRAG,
+          uniforms: u,
+          transparent: true,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+          side: T.DoubleSide,
+        }),
+      ),
+    );
+    mesh.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), to.clone().normalize());
+    mesh.visible = false;
+    frame.add(mesh);
+    return {
+      u,
+      gain,
+      /** Light it to a share of its brightness, drawn only while lit. */
+      on(k: number) {
+        u.uOn.value = gain * k;
+        mesh.visible = k > 0.001;
+      },
+    };
+  };
+  const planetAt = (i: number) => (planets[i] as (typeof planets)[number]).points.position;
+  const shafts = easement
+    ? [2, 1, 3].map((i) => shaft(planetAt(i), EASEMENT, 0.75))
+    : cone
+      ? [shaft(planetAt(2), LANE, 0.26)]
+      : [];
+  // Earth, small and blue, lit where its light arrives.
+  const earthGlow = new T.Sprite(
+    bag.add(
+      new T.SpriteMaterial({
+        map: glowTexture(ctx),
+        color: new T.Color(0.45, 0.68, 1.3),
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0,
+      }),
+    ),
+  );
+  earthGlow.position.copy(planetAt(2));
+  earthGlow.scale.setScalar(7);
+  earthGlow.visible = cone;
+  frame.add(earthGlow);
+  // The caps open as the law reaches each world, the collectors in them moving aside.
+  const worldDir = new T.Vector3();
+  const openCaps = (k: number) => {
+    [1, 3].forEach((pi, j) => {
+      const c = caps[j] as THREE.Vector4;
+      if (k < 0.05) {
+        c.set(0, 0, 0, 0);
+        return;
+      }
+      (planets[pi] as (typeof planets)[number]).points.getWorldPosition(worldDir).normalize();
+      c.set(worldDir.x, worldDir.y, worldDir.z, Math.cos(EASEMENT * k));
+    });
+  };
 
   // --- The cold shell: computers on the swarm's waste heat, faint and deep red ------------------
   const cold =
@@ -436,6 +588,9 @@ const swarm: Kind = (ctx) => {
     uTint: { value: new T.Vector3(0.8, 0.18, 0.08) },
     uCam: shellU.uCam,
     uGap: { value: new T.Vector3() },
+    uCaps: {
+      value: [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)],
+    },
   };
   if (cold) {
     scene.add(cold.points);
@@ -622,12 +777,14 @@ const swarm: Kind = (ctx) => {
   const land = follow ? [-0.6, -1.1, -1.6] : [0.9, 1.1, -0.7];
   const feeds = land.map((da, i) => {
     const f = makeFlow(ctx, {
-      count: 1400,
+      // Where the story opens beside them, among the petals, the streams are thinner, so their
+      // near grains never crowd out what they carry.
+      count: petals ? 500 : 1400,
       colour: "#ffcf8a",
       colourB: accent,
       size: 0.25,
       minPx: 1.2,
-      maxPx: 4,
+      maxPx: petals ? 2.5 : 4,
       rate: 0.03 + i * 0.008,
       width: R * 0.03,
       fan: 0.6,
@@ -662,9 +819,191 @@ const swarm: Kind = (ctx) => {
   );
   const forge = new T.Sprite(forgeMat);
   forge.position.copy(mercPos);
-  forge.scale.setScalar(4);
+  // Where the story opens beside Mercury, its forges' glow is kept to the planet's size.
+  forge.scale.setScalar(petals ? 1.4 : 4);
   forge.visible = feed;
   frame.add(forge);
+  const bez = new T.Vector3();
+  /** The point a share s of the way along a stream's curve, as its shader draws it. */
+  const along = (f: (typeof feeds)[number], s: number, out: THREE.Vector3) => {
+    const mid = bez.copy(f.from).add(f.to).multiplyScalar(0.5).add(f.bend);
+    const a = (1 - s) * (1 - s);
+    const b = 2 * (1 - s) * s;
+    return out
+      .copy(f.from)
+      .multiplyScalar(a)
+      .addScaledVector(mid, b)
+      .addScaledVector(f.to, s * s);
+  };
+
+  // --- Streams of the motifs ---------------------------------------------------------------------
+  type FlowSpec = {
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    bow: number;
+    colour: string;
+    colourB: string;
+    width: number;
+    fan: number;
+    count: number;
+    rate: number;
+    packets?: number;
+    size?: number;
+  };
+  const stream = (o: FlowSpec, seed: number) => {
+    const f = makeFlow(ctx, {
+      count: o.count,
+      colour: o.colour,
+      colourB: o.colourB,
+      size: o.size ?? 0.25,
+      minPx: 1.2,
+      maxPx: 4,
+      rate: o.rate,
+      width: o.width,
+      fan: o.fan,
+      seed,
+      gain: 1.3,
+      ...(o.packets ? { packets: o.packets } : {}),
+    });
+    f.from.copy(o.from);
+    f.to.copy(o.to);
+    f.bend.copy(
+      o.to
+        .clone()
+        .sub(o.from)
+        .cross(yAxis)
+        .setLength(o.to.distanceTo(o.from) * o.bow),
+    );
+    f.on.value = 0;
+    frame.add(f.points);
+    return f;
+  };
+  /** A direction from the Sun by its angle round the orbit and its latitude. */
+  const dirOf = (th: number, lat: number) =>
+    new T.Vector3(Math.cos(lat) * Math.cos(th), Math.sin(lat), -Math.cos(lat) * Math.sin(th));
+  const deg = Math.PI / 180;
+  // The dividend: broad streams of power out to everything else, and a thread to each world for
+  // its people, every person's equal share. The split is drawn, not measured: the record says how
+  // large the people's share is. Earth's thread leaves the shell outside the Lane.
+  const thread = (i: number, lat: number) => {
+    const to = planetAt(i).clone();
+    const th = planetTh[i] as number;
+    return {
+      from: dirOf(th, lat).multiplyScalar(R * 1.02),
+      to,
+      bow: 0.06,
+      colour: "#d6ecff",
+      colourB: "#ffffff",
+      width: R * 0.008,
+      fan: 0,
+      count: 420,
+      rate: 0.05,
+    };
+  };
+  const spend: [number, number][] = [
+    [0.2, 40],
+    [0.9, -35],
+    [3.1, 30],
+    [4.5, -25],
+    [5.9, 15],
+    [3.9, -60],
+    [1.4, 62],
+    [4.9, 55],
+  ];
+  const dividendFlows = dividend
+    ? [
+        ...spend.map(([th, lat]) => {
+          const d = dirOf(th, lat * deg);
+          return {
+            from: d.clone().multiplyScalar(R * 1.02),
+            to: d.clone().multiplyScalar(R * 2.1),
+            bow: 0.15,
+            colour: "#ffd38a",
+            colourB: accent,
+            width: R * 0.11,
+            fan: 1,
+            count: 900,
+            rate: 0.035,
+          };
+        }),
+        thread(2, 32 * deg),
+        thread(1, -18 * deg),
+        thread(3, 20 * deg),
+      ].map((o, i) => stream(o, 61 + i))
+    : [];
+  const people = dividendFlows.slice(spend.length);
+  const spent = dividendFlows.slice(0, spend.length);
+  // The return: sails bringing failed collectors back from across the shell to the forges, in
+  // packets, silver against the gold streams going out. They leave the shell well clear of the
+  // Lane, and of the camera's path out from the first collector.
+  const back: [number, number][] = [
+    [3.3, 10],
+    [4.3, -30],
+    [5.3, 25],
+    [1.0, 55],
+    [2.3, -60],
+  ];
+  const returns = returning
+    ? back.map(([th, lat], i) =>
+        stream(
+          {
+            from: dirOf(th, lat * deg).multiplyScalar(R),
+            to: mercPos.clone(),
+            bow: 0.18,
+            colour: "#cfdaf5",
+            colourB: "#ffffff",
+            width: R * 0.012,
+            fan: 0,
+            count: 520,
+            rate: 0.022,
+            packets: 4,
+            size: 0.32,
+          },
+          81 + i,
+        ),
+      )
+    : [];
+
+  // --- Homing petals: new collectors unfolding as they leave Mercury ----------------------------
+  // Each rides one of the streams out, leaving folded, opening into its hexagon as it clears the
+  // forges, and slowing into its place in the shell.
+  const PETALS = petals ? 36 : 0;
+  const petal = Array.from({ length: PETALS }, (_, i) => ({
+    f: feeds[i % feeds.length] as (typeof feeds)[number],
+    born: 0.02 + (Math.floor(i / feeds.length) / Math.ceil(PETALS / feeds.length)) * 0.55,
+    spin: r() * Math.PI * 2,
+    off: new T.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(R * 0.08),
+  }));
+  const petalMesh = new T.InstancedMesh(hexGeo, filmMat, Math.max(1, PETALS));
+  petalMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  // The renderer measures an instanced mesh's bounds once, where the petals start; they fly far
+  // beyond it, and would all vanish together once that first spot left the frame.
+  petalMesh.frustumCulled = false;
+  petalMesh.visible = petals;
+  bag.add({ dispose: () => petalMesh.dispose() });
+  frame.add(petalMesh);
+  const PETAL = 0.3;
+  const pp = new T.Vector3();
+  const pq = new T.Quaternion();
+  const ps = new T.Vector3();
+  const twist = new T.Quaternion();
+  const placePetals = (p: number, time: number) => {
+    for (let i = 0; i < PETALS; i++) {
+      const e = petal[i] as (typeof petal)[number];
+      const go = ramp(p, e.born, e.born + 0.42);
+      // From just clear of the planet's surface.
+      const s = 0.02 + 0.98 * go;
+      along(e.f, s, pp).addScaledVector(e.off, s);
+      const open = ramp(s, 0.025, 0.1);
+      const g = ramp(p, e.born - 0.04, e.born) * PETAL;
+      pq.setFromUnitVectors(yAxis, ps.copy(pp).negate().normalize());
+      twist.setFromAxisAngle(yAxis, e.spin + (1 - open) * 2 + time * 0.05);
+      pq.multiply(twist);
+      ps.set(g * (0.1 + 0.9 * open) + 1e-5, g * 0.004 + 1e-6, g + 1e-5);
+      petalMesh.setMatrixAt(i, mat4.compose(pp, pq, ps));
+    }
+    petalMesh.instanceMatrix.needsUpdate = true;
+  };
 
   // --- Camera ----------------------------------------------------------------------------------
   const heroOut = heroPos.clone().normalize();
@@ -687,6 +1026,24 @@ const swarm: Kind = (ctx) => {
     el0 = Math.asin(off.y);
     start = [c.x, c.y, c.z];
     d0 = hero.k * 0.5 * 4.2;
+  } else if (petals) {
+    // Beside Mercury on its sunward side, a little above the first stream: the planet lit, the
+    // first petals leaving it and opening as they go.
+    const f = feeds[0] as (typeof feeds)[number];
+    const c = along(f, 0.04, new T.Vector3());
+    const t0 = along(f, 0.06, new T.Vector3()).sub(c).normalize();
+    const toSun = c.clone().negate().normalize();
+    const off = toSun
+      .addScaledVector(t0, -toSun.dot(t0))
+      .normalize()
+      .multiplyScalar(0.8)
+      .addScaledVector(yAxis, 0.45)
+      .addScaledVector(t0, 0.15)
+      .normalize();
+    az0 = Math.atan2(off.z, off.x);
+    el0 = Math.asin(off.y);
+    start = [c.x, c.y, c.z];
+    d0 = 3.2;
   } else {
     // Behind the first film, a little to one side: it stands against the Sun, its back glowing
     // with the heat it sheds, and the Sun stays in the frame as the camera pulls back past its
@@ -718,9 +1075,22 @@ const swarm: Kind = (ctx) => {
   } else if (ordered) {
     const over: [number, number, number] = [heroPos.x * 0.8, 0, heroPos.z * 0.8];
     design.push({ at: 0.3, d: R * 0.55, az: outAz - 0.3, el: 0.45, target: over });
+  } else if (petals) {
+    // Out along the first stream with its petals, then back over the streams to the shell.
+    const f = feeds[0] as (typeof feeds)[number];
+    const c = along(f, 0.25, new T.Vector3());
+    const span = mercPos.clone().add(heroPos).multiplyScalar(0.5);
+    design.push(
+      { at: 0.28, d: 18, az: az0 + 0.25, el: Math.min(1.2, el0 + 0.45), target: [c.x, c.y, c.z] },
+      { at: 0.58, d: R * 1.1, az: outAz - 0.3, el: 0.55, target: [span.x, span.y, span.z] },
+    );
   } else {
     design.push({ at: 0.3, d: R * 0.35, az: outAz - 0.5, el: 0.3, target: mid });
   }
+  // Side-on to Earth's direction, Earth to the right of the Sun, and (where it is drawn) Mars to
+  // its left.
+  const sideAz = earthAz + Math.PI / 2;
+  const wideEnd = !follow && !cold && (cone || dividend);
   if (follow) {
     // Out to the Lane's side, where it runs from the Sun through the band to Earth, then round
     // onto its axis beyond Earth, looking back down it at the Sun.
@@ -737,6 +1107,34 @@ const swarm: Kind = (ctx) => {
       { at: 0.7, d: coldR * 1.7, az: outAz - 0.05, el: 0.48, target: [0, 0, 0] },
       { at: 1, d: coldR * 3.1, az: outAz + 0.1, el: 0.38, target: [0, 0, 0] },
     );
+  } else if (cone && !easement) {
+    // Out to the Lane's side, where its shaft runs from the Sun through the swarm to Earth.
+    // Most of the turn is made by the middle of the story, while the swarm is still sparse, so
+    // the end, where the closing swarm fills the frame, pulls back without swinging across it.
+    const lean: [number, number, number] = [earthAt.x * R * 0.35, 0, earthAt.z * R * 0.35];
+    design.push(
+      {
+        at: 0.65,
+        d: R * 1.9,
+        az: (outAz - 0.12 + sideAz) / 2,
+        el: 0.36,
+        target: [lean[0] * 0.5, 0, lean[2] * 0.5],
+      },
+      { at: 1, d: R * 2.9, az: sideAz, el: 0.28, target: lean },
+    );
+  } else if (easement || dividend) {
+    // Out over the system, far enough to hold every world the story serves: Earth to the right,
+    // Mars to the left, Venus beyond the Sun.
+    const marsAt = planetAt(3)
+      .clone()
+      .normalize()
+      .multiplyScalar(R * 0.45);
+    design.push(
+      { at: 0.65, d: R * 2, az: (outAz - 0.12 + sideAz) / 2, el: 0.5, target: [0, 0, 0] },
+      { at: 1, d: R * 4.3, az: sideAz, el: 0.62, target: [marsAt.x, 0, marsAt.z] },
+    );
+  } else if (petals) {
+    design.push({ at: 1, d: R * 2.8, az: outAz + 0.08, el: 0.4, target: [0, 0, 0] });
   } else {
     design.push(
       { at: 0.65, d: R * 1.7, az: outAz - 0.12, el: 0.46, target: [0, 0, 0] },
@@ -755,8 +1153,9 @@ const swarm: Kind = (ctx) => {
       pos.applyAxisAngle(yAxis, riding);
       tgt.applyAxisAngle(yAxis, riding);
     }
-    // Narrow screens back off so the swarm fits across.
-    const k = Math.max(1, 1.3 / (camera.aspect || 1.6));
+    // Narrow screens back off so the swarm fits across, and further where the last shot holds
+    // worlds out to either side of it.
+    const k = Math.max(1, (wideEnd ? 1.6 : 1.3) / (camera.aspect || 1.6));
     if (k > 1) pos.sub(tgt).multiplyScalar(k).add(tgt);
   });
 
@@ -778,7 +1177,8 @@ const swarm: Kind = (ctx) => {
       }
       const share = built * grow(p, 0.0006);
       shell.built.value = share;
-      cA.value.copy(gold).lerp(ember, ramp(share, 0.6, 1) * 0.75);
+      if (limit) cA.value.copy(gold).lerp(deep, ramp(share, 0.5, 1));
+      else cA.value.copy(gold).lerp(ember, ramp(share, 0.6, 1) * 0.75);
       shell.update(time, px);
       // The first collectors unfold one by one around the first, each trimming its attitude
       // with light, a slow sway; a leaf's mirror must point closely, so it sways least, and its
@@ -851,6 +1251,37 @@ const swarm: Kind = (ctx) => {
         f.len.value = 1.05 * ramp(p, 0.05, 0.32);
         f.update(time, px);
       }
+      if (petals) placePetals(p, time);
+      // The clear cones: the Lane's shaft as the swarm closes round it; the easement's to Earth and
+      // the Moon first, then to Venus and Mars, their caps opening as the law reaches them.
+      if (easement) {
+        const reached = ramp(p, 0.5, 0.65);
+        openCaps(ramp(p, 0.48, 0.64));
+        shafts.forEach((sh, i) => {
+          sh.on(i === 0 ? ramp(p, 0.3, 0.45) : reached);
+        });
+        earthGlow.material.opacity = 0.55 * ramp(p, 0.32, 0.5);
+      } else if (cone) {
+        for (const sh of shafts) sh.on(ramp(p, 0.4, 0.85));
+        earthGlow.material.opacity = 0.55 * ramp(p, 0.5, 0.9);
+      }
+      // The dividend: the closed swarm's power goes out to everything else, then a share of it
+      // splits off to every world.
+      for (const f of spent) {
+        f.on.value = ramp(p, 0.3, 0.6);
+        f.len.value = 1.05 * ramp(p, 0.3, 0.62);
+        f.update(time, px);
+      }
+      for (const f of people) {
+        f.on.value = ramp(p, 0.62, 0.88);
+        f.len.value = 1.05 * ramp(p, 0.62, 0.9);
+        f.update(time, px);
+      }
+      for (const f of returns) {
+        f.on.value = ramp(p, 0.4, 0.7);
+        f.len.value = 1.05 * ramp(p, 0.4, 0.72);
+        f.update(time, px);
+      }
     },
     dispose() {
       sky.dispose();
@@ -862,6 +1293,8 @@ const swarm: Kind = (ctx) => {
       sparks.dispose();
       mercury.dispose();
       for (const f of feeds) f.dispose();
+      for (const f of dividendFlows) f.dispose();
+      for (const f of returns) f.dispose();
       bag.dispose();
     },
   };

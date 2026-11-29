@@ -41,4 +41,4 @@ inventions: [climb-corps, neighbourhood-nursery]
 scene:
   kind: network
   focus: The world's people by age, older people linked to the young they care for and to the work they still do.
-  params: { shape: globe, nodes: 3500, clusters: 30, links: 0.3, pulses: 0.4 }
+  params: { shape: globe, nodes: 3500, clusters: 30, links: 0.3, pulses: 0.4, motif: care }
