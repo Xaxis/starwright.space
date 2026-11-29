@@ -109,6 +109,8 @@ const reactor: Kind = (ctx) => {
   const poolK = 0.25;
 
   // The camera: close on the machine, closer as it lights, back to the plant, up over the fleet.
+  // Its last leg follows: the view turns to the fleet only as fast as it backs away, so the plant
+  // sinks down the frame and the reader keeps it while the first copies rise round it.
   const r = machine.radius;
   const f = machine.floor;
   // On the Moon the camera stays lower, so the black sky and the Earth stay in the frame.
@@ -117,20 +119,20 @@ const reactor: Kind = (ctx) => {
         { at: 0, d: 10.5, target: [0, -1.6, 0], az: 1.25, el: 0.3 },
         { at: 0.3, d: 9.5, target: [0, -1.9, 0], az: 1.1, el: 0.24 },
         { at: 0.6, d: 30, target: [0, -1, -3], az: 1.0, el: 0.4 },
-        { at: 1, d: 1900, target: [0, 0, -500], az: 1.2, el: 0.36 },
+        { at: 1, d: 1900, target: [0, 0, -500], az: 1.2, el: 0.36, follow: true },
       ]
     : moon
       ? [
           { at: 0, d: r * 3.3, target: [0, machine.centre, 0], az: 1.25, el: 0.2 },
           { at: 0.3, d: r * 3.0, target: [0, machine.centre, 0], az: 1.45, el: 0.17 },
           { at: 0.6, d: r * 18, target: [r * 0.6, f + r * 1.5, -r * 1.5], az: 1.75, el: 0.22 },
-          { at: 1, d: 1900, target: [0, f, -400], az: 1.95, el: 0.25 },
+          { at: 1, d: 1900, target: [0, f, -400], az: 1.95, el: 0.25, follow: true },
         ]
       : [
           { at: 0, d: r * 3.3, target: [0, machine.centre, 0], az: 1.1, el: 0.32 },
           { at: 0.3, d: r * 3.0, target: [0, machine.centre, 0], az: 1.45, el: 0.26 },
           { at: 0.6, d: r * 18, target: [r * 0.6, f + r * 1.5, -r * 1.5], az: 1.85, el: 0.42 },
-          { at: 1, d: 1900, target: [0, f, -400], az: 2.2, el: 0.36 },
+          { at: 1, d: 1900, target: [0, f, -400], az: 2.2, el: 0.36, follow: true },
         ];
   const pose = flight(T, shots);
   const beats = storyBeats(ctx);

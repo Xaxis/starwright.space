@@ -51,6 +51,12 @@ export interface Shot {
   target: [number, number, number];
   az: number;
   el: number;
+  /**
+   * On the leg into this shot, move the target only as far as the distance has grown, not with
+   * the clock. A long pull back whose target also runs far (out over a fleet) otherwise swings
+   * the view off its subject while the camera is still close, and flies over it.
+   */
+  follow?: boolean;
 }
 
 /** A camera that eases from shot to shot, distance in powers of ten so a pull back feels even. */
@@ -64,7 +70,8 @@ export function flight(T: typeof THREE, shots: Shot[]): (p: number) => View {
     const b = (shots[i + 1] ?? a) as Shot;
     const k = b.at > a.at ? ramp(p, a.at, b.at) : 0;
     const d = Math.exp(Math.log(a.d) + (Math.log(b.d) - Math.log(a.d)) * k);
-    target.set(...a.target).lerp(tb.set(...b.target), k);
+    const along = b.follow && b.d !== a.d ? (d - a.d) / (b.d - a.d) : k;
+    target.set(...a.target).lerp(tb.set(...b.target), along);
     const az = a.az + (b.az - a.az) * k;
     const el = a.el + (b.el - a.el) * k;
     const x = target.x + Math.cos(el) * Math.cos(az) * d;
