@@ -41,4 +41,4 @@ inventions: []
 scene:
   kind: globe
   focus: Farmland shrinking as yields rise, with forest and grassland returning around the fields.
-  params: { green: 0.7, look: farms }
+  params: { green: 0.7, look: farms, act: fields }

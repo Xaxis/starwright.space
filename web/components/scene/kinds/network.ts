@@ -23,10 +23,12 @@
  *   orbit lighting every receiver under it at once, the rest of the world after; relay: tanker
  *   bases on ocean islands and airliners on the routes between them, each met by a tanker that
  *   flies alongside it for a stretch; rail: cities joined by high-speed lines laid on the ground,
- *   lines in service or being built, with trains running fast both ways; dividend: the Moon beside
- *   the Earth, royalties streaming from its mine into one fund, which pays out to every city and
- *   everyone in it, all landing in step. On the system shape, delay: decisions flashing fast inside
- *   each world and crossing slowly between them, each crossing as long as light takes. mentor: a
+ *   lines in service or being built, opening outward from the first city to the story's end, with
+ *   trains running fast both ways, the far view framing the region; dividend: the Moon beside the
+ *   Earth, royalties streaming from its mine into one fund, which pays out to every city and
+ *   everyone in it, all landing in step, the cities joining as they come into view. On the system
+ *   shape, delay: decisions flashing fast inside each world and crossing slowly between them, each
+ *   crossing as long as light takes. mentor: a
  *   population there dim from the start, some lighting up as they are found, each linked to a
  *   mentor as it lights (the links share sets how many are found). On the tree layout, pipeline:
  *   stages lighting in turn, candidates ranked by brightness, one path carried through to the
@@ -34,8 +36,9 @@
  *   flashing in from that someone. tasks: people and tasks as two kinds of node, each person
  *   linked to a task, each task glowing once its work is checked. recycle: scrap coming in from
  *   each city's people to its hub and on toward the first cities, the refineries, while new goods
- *   go back out. ages: people coloured by age, more of them old as the story runs, each older
- *   person linked to a young one they care for and to the work they still do.
+ *   go back out. ages: a population already there, coloured by age, more of them growing old as
+ *   the story runs, each older person linked to a young one they care for and to the work they
+ *   still do.
  * - layout, how the nodes stand. web (the default): clusters. On the flat shape: hub (one centre,
  *   the rest round it), rings (two circles of seats, the second for people not yet born), tree (a
  *   branching graph from one root, level by level) and grid (a board of nodes); rings, tree and
@@ -754,8 +757,8 @@ const network: Kind = (ctx) => {
   const nodeScale = new Float32Array(n).fill(1);
   /** Care: the carers (the rest are the people they care for). */
   const carer = new Uint8Array(n);
-  /** Ages: when each older person is old (their birth, if old from the start), or -1. */
-  const oldAt = new Float32Array(n).fill(-1);
+  /** Ages: when each older person is old (their birth, if old from the start), or -Infinity. */
+  const oldAt = new Float32Array(n).fill(Number.NEGATIVE_INFINITY);
   /** Ages: the young the older people care for. */
   const young = new Uint8Array(n);
   const tmp = new T.Vector3();
@@ -916,11 +919,11 @@ const network: Kind = (ctx) => {
     // stand in the carers' places.
     for (let i = 0; i < n; i++) carer[i] = first[owner[i] as number] === i || own() < 0.28 ? 1 : 0;
   }
-  // An alert or an upgrade happens to a web already standing and quiet, so it is lit from before
-  // the story starts (a start below zero, which does not flare), in the order it would have built.
-  // Building the whole web in the story's first stretch instead changed a third of the frame at
-  // every step while the camera pulled back.
-  if (motif === "alert" || motif === "upgrade" || motif === "mentor") {
+  // An alert or an upgrade happens to a web already standing and quiet, and a population that
+  // ages is already there, so each is lit from before the story starts (a start below zero, which
+  // does not flare), in the order it would have built. Building the whole web in the story's first
+  // stretch instead changed a third of the frame at every step while the camera pulled back.
+  if (motif === "alert" || motif === "upgrade" || motif === "mentor" || motif === "ages") {
     for (let i = 0; i < n; i++) born[i] = -0.3 + 0.2 * (born[i] as number);
     for (let c = 0; c < C; c++) tStart[c] = -0.3 + 0.2 * (tStart[c] as number);
   }
@@ -976,6 +979,99 @@ const network: Kind = (ctx) => {
       }
     }
   }
+  // A motif's own changes are the motion to watch, so the globe turns less under them; rail's
+  // region stays in view, and the dividend's Moon and fund hold still.
+  const spinBy = motif === "data" ? 2.4 : motif === "dividend" ? 0 : motif === "rail" ? 0.4 : 1.4;
+  const turn = (p: number) => spinStart + ramp(p, 0, 1) * spinBy;
+  const tiltQ = new T.Quaternion().setFromAxisAngle(
+    new T.Vector3(0, 0, 1),
+    (23.44 * Math.PI) / 180,
+  );
+  // The record's own swing: which way the camera turns as it pulls back, and from where.
+  const camRand = rng(seed ^ 0x5bd1e995);
+  const swing = camRand() < 0.5 ? -1 : 1;
+  const azFlat = 0.95 + (camRand() - 0.5) * 1.6;
+  // A swarm's story is the ring, so the camera starts on its first group rather than on Earth.
+  const e0 = centres[layout === "swarm" ? 1 : 0] as THREE.Vector3;
+  const azSystem = Math.atan2(e0.z, e0.x) + swing * (0.3 + 0.3 * camRand());
+  const yAxis = new T.Vector3(0, 1, 0);
+  const axis = yAxis.clone().applyQuaternion(tiltQ);
+  const w0 = new T.Vector3();
+  const east = new T.Vector3();
+  const north = new T.Vector3();
+  const dir = new T.Vector3();
+  const tgt = new T.Vector3();
+  const cam = new T.Vector3();
+  // A rail network is a region, so its far view frames the region and the lines in it; every
+  // other far view is the whole night side.
+  const farD = motif === "rail" ? 2.3 : 3.9;
+  const farK = motif === "rail" ? 0.6 : 1;
+  /**
+   * The globe's camera at p, into cam and tgt. Close: above the first cluster, on its equator side,
+   * looking across it toward the pole so the curve of the Earth shows beyond it; far: the night
+   * side. The camera pulls back on a sphere round the Earth's centre whose radius grows from the
+   * close view's, so however far the start city is from the night side's middle it never passes
+   * through the planet.
+   */
+  const globeEye = (p: number) => {
+    const k = ramp(p, 0, 0.8);
+    w0.copy(e0).applyAxisAngle(yAxis, turn(p)).applyQuaternion(tiltQ);
+    east.crossVectors(axis, w0).normalize();
+    north.crossVectors(w0, east);
+    const hemi = w0.dot(axis) >= 0 ? 1 : -1;
+    cam
+      .copy(w0)
+      .multiplyScalar(1.2)
+      .addScaledVector(north, -0.18 * hemi)
+      .addScaledVector(east, 0.08 * swing);
+    const r0 = cam.length();
+    dir
+      .copy(cam)
+      .divideScalar(r0)
+      .lerp(camDir, k * farK)
+      .normalize();
+    cam.copy(dir).multiplyScalar(logMix(r0, farD, k));
+    tgt.copy(w0).multiplyScalar(1 - k * farK);
+  };
+  if (shape === "globe" && (motif === "rail" || motif === "dividend")) {
+    // Lines and payments keep reaching new cities to the story's end, each city lighting quickly,
+    // and a city is reached only once the camera can see it as it pulls back from the first, so
+    // the late arrivals land in the settled far view rather than on the far side of the Earth.
+    const w = new T.Vector3();
+    const ahead = new T.Vector3();
+    const toCity = new T.Vector3();
+    const seenAt = new Float32Array(C).fill(Number.POSITIVE_INFINITY);
+    for (let k = 0; k <= 100; k++) {
+      const p = k / 100;
+      globeEye(p);
+      ahead.copy(tgt).sub(cam).normalize();
+      for (let c = 1; c < C; c++) {
+        if ((seenAt[c] as number) < Number.POSITIVE_INFINITY) continue;
+        w.copy(centres[c] as THREE.Vector3)
+          .applyAxisAngle(yAxis, turn(p))
+          .applyQuaternion(tiltQ);
+        // On the near side of the horizon, and within the view's narrower half-angle.
+        toCity.copy(w).sub(cam).normalize();
+        if (w.dot(cam) > 1.02 && toCity.dot(ahead) > Math.cos((18 * Math.PI) / 180)) seenAt[c] = p;
+      }
+    }
+    for (let c = 1; c < C; c++) {
+      // Rail opens outward from the first city, in its order, but never before a city is in view.
+      // The fund pays each city at some point after it comes into view, spread over what is left of
+      // the story by a fixed, even sequence (the golden ratio's), so the payments run on to the end
+      // with no gaps and no rush, thickening as the far view opens.
+      const seen = seenAt[c] as number;
+      const from = Number.isFinite(seen) ? Math.max(0.08, mix(0.05, 1.06, seen) + 0.02) : 0.08;
+      tStart[c] =
+        motif === "rail"
+          ? Math.min(0.98, Math.max(from, 0.08 + 0.9 * (c / Math.max(1, C - 1)) ** 0.85))
+          : from + (0.98 - from) * ((c * 0.6180339887) % 1);
+      const f = first[c] as number;
+      const size = sizes[c] as number;
+      for (let j = 0; j < size; j++)
+        born[f + j] = (tStart[c] as number) + (motif === "rail" ? 0.04 : 0.07) * (j / size) ** 0.9;
+    }
+  }
   /** Dividend: the Moon's centre and its mine, in the web's frame (the globe holds still). */
   const moonAt = new T.Vector3();
   const mine = new T.Vector3();
@@ -1018,7 +1114,7 @@ const network: Kind = (ctx) => {
   const local: L[] = [];
   const trunk: L[] = [];
   if (motif === "ages") {
-    // OLD_START of people are old when they light, and more grow old through the story until
+    // OLD_START of people are old from the start, and more grow old evenly through the story until
     // OLD_END are. Each older person links to the nearest young one they care for and to their
     // workplace, the hub; there is no other web.
     for (let i = 0; i < n; i++) {
@@ -1026,14 +1122,20 @@ const network: Kind = (ctx) => {
       const x = own();
       if (x < OLD_START) oldAt[i] = born[i] as number;
       else if (x < OLD_END)
-        oldAt[i] = Math.min(1, Math.max((born[i] as number) + 0.06, 0.25 + 0.65 * own()));
+        oldAt[i] = Math.min(0.98, Math.max((born[i] as number) + 0.06, 0.08 + 0.9 * own()));
     }
     for (let i = 0; i < n; i++) {
-      if ((oldAt[i] as number) < 0) continue;
+      if (oldAt[i] === Number.NEGATIVE_INFINITY) continue;
       const c = owner[i] as number;
       let kid = -1;
       for (let k = Math.max(0, i - 300); k < Math.min(n, i + 300); k++) {
-        if (k === i || owner[k] !== c || first[c] === k || (oldAt[k] as number) >= 0) continue;
+        if (
+          k === i ||
+          owner[k] !== c ||
+          first[c] === k ||
+          (oldAt[k] as number) > Number.NEGATIVE_INFINITY
+        )
+          continue;
         if (kid < 0 || dist(i, k) < dist(i, kid)) kid = k;
       }
       if (kid >= 0) {
@@ -1169,8 +1271,13 @@ const network: Kind = (ctx) => {
         if (a !== undefined && b !== undefined) edges.add(`${Math.min(a, b)} ${Math.max(a, b)}`);
       }
     for (let c = 1; c < C; c++) {
-      const prior = Array.from({ length: c }, (_, k) => k)
-        .filter((k) => edges.has(`${k} ${c}`))
+      const prior = Array.from({ length: C }, (_, k) => k)
+        .filter(
+          (k) =>
+            edges.has(`${Math.min(k, c)} ${Math.max(k, c)}`) &&
+            ((tStart[k] as number) < (tStart[c] as number) ||
+              ((tStart[k] as number) === (tStart[c] as number) && k < c)),
+        )
         .sort(
           (x, y) =>
             (centres[x] as THREE.Vector3).distanceTo(centres[c] as THREE.Vector3) -
@@ -2104,7 +2211,7 @@ const network: Kind = (ctx) => {
       const elder = warm.clone().lerp(white, 0.15).multiplyScalar(1.7);
       if (young[i]) c0.copy(tone("#8fd3ff")).lerp(white, 0.2).multiplyScalar(1.5);
       else if (!isHub) c0.copy(accent).lerp(white, 0.3).multiplyScalar(0.7);
-      if ((oldAt[i] as number) >= 0) {
+      if ((oldAt[i] as number) > Number.NEGATIVE_INFINITY) {
         if ((turnAt[i] as number) >= 0) c1.copy(elder);
         else c0.copy(elder);
       }
@@ -2212,7 +2319,9 @@ const network: Kind = (ctx) => {
     colour: hubCol,
     size: nodeSize * 3.5,
     scale: hubScale,
-    min: 3,
+    // The dividend's last payments land in the far view, where a city's hub is under three pixels;
+    // held at five, each paid city still reads as it flares.
+    min: motif === "dividend" ? 5 : 3,
     max: 60,
     twinkle: motif === "ticks" ? 0 : 0.2,
     flare: 0.6,
@@ -2793,49 +2902,10 @@ const network: Kind = (ctx) => {
   }
 
   // --- The camera ---------------------------------------------------------------------------------
-  const tiltQ = new T.Quaternion().setFromAxisAngle(
-    new T.Vector3(0, 0, 1),
-    (23.44 * Math.PI) / 180,
-  );
-  // A motif's own changes are the motion to watch, so the globe turns less under them; rail's
-  // region stays in view, and the dividend's Moon and fund hold still.
-  const spinBy = motif === "data" ? 2.4 : motif === "dividend" ? 0 : motif === "rail" ? 0.4 : 1.4;
-  const turn = (p: number) => spinStart + ramp(p, 0, 1) * spinBy;
-  // The record's own swing: which way the camera turns as it pulls back, and from where.
-  const camRand = rng(seed ^ 0x5bd1e995);
-  const swing = camRand() < 0.5 ? -1 : 1;
-  const azFlat = 0.95 + (camRand() - 0.5) * 1.6;
-  // A swarm's story is the ring, so the camera starts on its first group rather than on Earth.
-  const e0 = centres[layout === "swarm" ? 1 : 0] as THREE.Vector3;
-  const azSystem = Math.atan2(e0.z, e0.x) + swing * (0.3 + 0.3 * camRand());
-  const yAxis = new T.Vector3(0, 1, 0);
-  const axis = yAxis.clone().applyQuaternion(tiltQ);
-  const w0 = new T.Vector3();
-  const east = new T.Vector3();
-  const north = new T.Vector3();
-  const dir = new T.Vector3();
-  const tgt = new T.Vector3();
-  const cam = new T.Vector3();
   const pose = (p: number): View => {
     const k = ramp(p, 0, 0.8);
     if (shape === "globe") {
-      w0.copy(e0).applyAxisAngle(yAxis, turn(p)).applyQuaternion(tiltQ);
-      // Close: above the first cluster, on its equator side, looking across it toward the pole so
-      // the curve of the Earth shows beyond it; far: the whole night side. The camera pulls back
-      // on a sphere round the Earth's centre whose radius grows from the close view's, so however
-      // far the start city is from the night side's middle it never passes through the planet.
-      east.crossVectors(axis, w0).normalize();
-      north.crossVectors(w0, east);
-      const hemi = w0.dot(axis) >= 0 ? 1 : -1;
-      cam
-        .copy(w0)
-        .multiplyScalar(1.2)
-        .addScaledVector(north, -0.18 * hemi)
-        .addScaledVector(east, 0.08 * swing);
-      const r0 = cam.length();
-      dir.copy(cam).divideScalar(r0).lerp(camDir, k).normalize();
-      cam.copy(dir).multiplyScalar(logMix(r0, 3.9, k));
-      tgt.copy(w0).multiplyScalar(1 - k);
+      globeEye(p);
       // Zoom limits as shares of the distance (always below and above it: a limit that clamps the
       // camera every frame keeps the scene from ever settling), and never close enough to enter
       // the planet.

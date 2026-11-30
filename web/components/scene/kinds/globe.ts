@@ -28,9 +28,10 @@
  *   joining, then reserves along the world's wildlife corridors lighting and the corridors
  *   drawing through them; spine: one cold line along the sea floor, then the rest in turn, a ring
  *   linking the continents; capital: money from the finance centres reaching each sunny desert
- *   ahead of its panels, the flow thickening; fields: today's farmland in the great farming regions
- *   as fields, retiring to forest and grass as the green share grows, the regions' edges first so
- *   the wild comes back round the fields, and the fields left growing richer as yields rise;
+ *   ahead of its panels, the flow thickening; fields: today's farmland, 44 percent of habitable
+ *   land, crops in the great farming regions and pasture elsewhere, given back to forest and grass
+ *   as the green share grows (pasture first, then the crop regions from their edges in), the fields
+ *   left growing greener as yields rise;
  * - look: the region the story starts on (villages: central Africa at night, where most of the
  *   new lights arrive).
  *
@@ -479,24 +480,38 @@ void main() {
   col = mix(col, reefCol, reef);
   float a = max(max(cover * 0.92, ice * 0.95), max(farm * 0.92, reef * 0.9));
 #ifdef FIELDS
-  // Fields half a degree across, sown in strips, hedged from each other. Each gives way to forest
-  // and grass once the share passes its draw, lower toward a region's edge so the wild returns
-  // round the fields; those still farmed grow greener as yields rise.
-  float belt = farmland(ll) * land * (1.0 - ice) * (1.0 - step(0.5, panel));
-  vec2 fc = floor(ll * 2.0);
-  vec2 fq = fract(ll * 2.0);
-  float plot = step(0.15, hash13(vec3(fc, 5.0))) * smoothstep(0.15, 0.35, belt);
+  // Farming takes some 44 percent of the world's habitable land, pasture most of it (the record's
+  // own figures): two-degree blocks of habitable ground are farmed by draw, so that 44 percent of
+  // it is, nearly all of it in the great crop regions and 0.38 of it elsewhere. The crop regions
+  // are sown in strips, fields half a degree across; the rest is pasture, in parcels a degree
+  // across.
+  // The map's land test reads dark cropland as water, so habitable ground here is ground greener or
+  // redder than it is blue, short of the sand, the ice and the far north and south.
+  float soil = step(albedo.b * 1.3, max(albedo.r, albedo.g));
+  float habitable = soil * (1.0 - sand) * (1.0 - ice) * (1.0 - step(0.5, panel));
+  habitable *= 1.0 - smoothstep(58.0, 62.0, abs(ll.y));
+  float cropland = smoothstep(0.15, 0.35, farmland(ll));
+  float tilled = step(hash13(vec3(floor(ll * 0.5), 3.0)), mix(0.38, 0.95, cropland)) * habitable;
+  float isCrop = step(0.5, cropland);
+  float k = mix(1.0, 2.0, isCrop);
+  vec2 fc = floor(ll * k);
+  vec2 fq = fract(ll * k);
   float hedge = step(0.04, fq.x) * step(fq.x, 0.96) * step(0.04, fq.y) * step(fq.y, 0.96);
   float strips = 2.0 + floor(hash13(vec3(fc, 9.0)) * 3.0);
   float strip = step(0.5, fract(fq.x * strips));
-  float fdraw = mix(hash13(vec3(fc, 11.0)), belt, 0.5);
+  // Each gives way to forest and grass once the share passes its draw: pasture first, then the
+  // cropland regions from their edges in, so the wild returns round the fields that stay.
+  float h = hash13(vec3(fc, 11.0));
+  float fdraw = mix(h * 0.6, 0.4 + 0.6 * mix(h, cropland, 0.5), isCrop);
   float gone = smoothstep(fdraw - 0.03, fdraw + 0.03, uFields);
-  vec3 grain = mix(vec3(0.17, 0.14, 0.06), vec3(0.08, 0.15, 0.03), strip);
-  grain = mix(grain, grain * vec3(0.8, 1.25, 0.7) + vec3(0.0, 0.02, 0.0), uYield);
-  vec3 wild = mix(vec3(0.025, 0.08, 0.025), vec3(0.07, 0.11, 0.04), n1);
-  float fieldA = plot * hedge;
-  col = mix(col, mix(grain, wild, gone), fieldA);
-  a = max(a, fieldA * 0.9);
+  // Those still farmed grow greener as yields rise.
+  vec3 grain = mix(vec3(0.3, 0.24, 0.08), vec3(0.1, 0.22, 0.04), strip);
+  grain = mix(grain, grain * vec3(0.8, 1.2, 0.7) + vec3(0.0, 0.03, 0.0), uYield);
+  vec3 graze = mix(vec3(0.17, 0.17, 0.07), vec3(0.21, 0.19, 0.09), n1);
+  vec3 wild = mix(vec3(0.02, 0.065, 0.02), vec3(0.06, 0.1, 0.03), n1);
+  float fieldA = tilled * hedge;
+  col = mix(col, mix(mix(graze, grain, isCrop), wild, gone), fieldA);
+  a = max(a, fieldA * 0.88);
 #endif
   vec3 lit = col * (max(mu, 0.0) * 1.25 + 0.012);
   // Panels over the rest: dark glass, the Sun's glint, and a warm glow of delivered power at dusk.

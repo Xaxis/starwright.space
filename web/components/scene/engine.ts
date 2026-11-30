@@ -13,6 +13,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { fadeBloomEdges } from "./bloom.ts";
 import { KINDS, type KindName } from "./kinds/index.ts";
 import { createPacer, damp } from "./motion.ts";
 import type { Beat, KindWorld, Params, Picked, View } from "./types.ts";
@@ -95,6 +96,9 @@ export function createEngine(): Engine {
   const pass = new RenderPass(scene, camera);
   composer.addPass(pass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.82);
+  bloom.materialHighPassFilter.fragmentShader = fadeBloomEdges(
+    bloom.materialHighPassFilter.fragmentShader,
+  );
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -131,8 +135,10 @@ export function createEngine(): Engine {
   let width = 0;
   let height = 0;
   let build = 0;
+  /** The device's own ratio, capped: what the scene is drawn at before any slow frames. */
+  const deviceCap = software ? 0.75 : 2;
   /** Lowered while frames run slow, so a weak GPU loses sharpness rather than smoothness. */
-  let dprCap = software ? 0.75 : 2;
+  let dprCap = deviceCap;
   let frameTime = 1 / 60;
   let sinceResize = 0;
   function adapt(dt: number) {
@@ -157,7 +163,8 @@ export function createEngine(): Engine {
     const r = host.getBoundingClientRect();
     const w = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
-    const dpr = Math.min(window.devicePixelRatio || 1, w < 800 ? 1.5 : 1.75, dprCap);
+    const natural = Math.min(window.devicePixelRatio || 1, w < 800 ? 1.5 : 1.75, deviceCap);
+    const dpr = Math.min(natural, dprCap);
     if (w !== width || h !== height || renderer.getPixelRatio() !== dpr) {
       width = w;
       height = h;
@@ -165,7 +172,11 @@ export function createEngine(): Engine {
       renderer.setSize(w, h, false);
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
-      bloom.resolution.set(w, h);
+      // Bloom blurs a fixed number of texels, so its halo's reach on screen goes as one over its
+      // resolution. Sized at the device's own ratio, not the adapted one, it reaches as far after a
+      // slow device lowers the ratio as before; sized with the scene, every halo widened at once,
+      // a whole-frame flash part way through the story.
+      bloom.setSize(Math.round(w * natural), Math.round(h * natural));
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     }
